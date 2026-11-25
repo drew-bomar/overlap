@@ -1,0 +1,133 @@
+# Overlap — Build Plan
+
+Coordination board for teams using coding agents. Agent sessions report what they're doing; an analyst flags conflicts before anyone opens a PR.
+
+**Due:** Mon Dec 7, 2026 · **Solo** · Rubric approved 11/18 (see `rubric.md`)
+
+---
+
+## Status
+
+- **Current phase:** 1 — Skeleton + local infra
+- **Last updated:** 2026-11-23
+- **Open decision:** visualization component (being explored in a separate session; backend data contract supports all candidate designs)
+- **Env notes:** Postgres.app already listens on 5432 → Docker Postgres uses **5433**. `uv` installed, Docker Desktop must be running.
+
+---
+
+## Architecture
+
+```
+ developer machine(s)                          EC2 (Docker Compose)
+ ┌──────────────────────────┐                 ┌───────────────────────────────────┐
+ │ Claude Code / Codex      │                 │ Caddy (HTTPS, sslip.io + EIP)     │
+ │  ├─ hook script ─────────┼── HTTPS POST ──▶│  ├─ /api/*, /ws → FastAPI         │
+ │  │  (stdlib py, 2s,      │                 │  │    ├─ ingest + normalizer      │
+ │  │   never fails turn)   │◀─ warnings ─────┤  │    ├─ analyst (SQL → Haiku)    │
+ │  └─ Overlap MCP server ──┼── report_goal ─▶│  │    ├─ chat agent (tool loop)   │
+ │      check_overlap       │                 │  │    └─ publish() → WebSockets   │
+ └──────────────────────────┘                 │  ├─ /* → Next.js dashboard        │
+                                              │  └─ Postgres                      │
+ browser ── cookie ── /api, /ws ─────────────▶└───────────────────────────────────┘
+```
+
+### Key decisions (from 11/19 design session)
+
+| Area | Decision | Why |
+|---|---|---|
+| Repo layout | Monorepo: `backend/`, `frontend/`, `agent-kit/`, `docker-compose.yml`; separate `overlap-demo` GitHub repo | One place for the TA; demo repo needs its own remote |
+| Backend | FastAPI, Python 3.12 via `uv`, SQLAlchemy 2 + Alembic, Black | |
+| Frontend | Next.js App Router, TypeScript, Tailwind, ESLint + Prettier; `/api/*` rewritten to FastAPI | Same-origin → simple cookies |
+| Auth | FastAPI-owned: argon2 passwords, httpOnly session cookie, hashed API tokens. GitHub OAuth later (Authlib) | FastAPI is the hub (hooks, MCP, WS, analyst all hit it) |
+| Events | Provider-agnostic normalized shape; adapters per agent (`agent_kind`) | Codex later without schema changes |
+| Capture | Every tool use: `kind` (read/edit/write/bash/push) + `target`; repo-relative paths; branch + base commit | Reads are early signal; drop noisy kinds later |
+| Repo identity | Normalized git remote URL; org must **connect** repo first; unconnected → dropped | Cross-machine identity + privacy |
+| Grouping | Events belong to **turns** (prompt → Stop) | One semantic step = one card |
+| Session status | active (in turn) · idle (after Stop) · ended (SessionEnd or 1h inactivity) | Stop fires every turn, not at exit |
+| Goal | Agent self-reports via MCP `report_goal`; fallback = first ~100 chars of prompt | Zero board-side tokens |
+| Analyst | Stage 1 SQL overlap per event (edits/writes conflict; reads = potential). Stage 2 Haiku judges at turn end | Cheap, explainable, ~1 call per turn |
+| Flags | Reference two **turns** + overlapping files; severity low/med/high; one open flag per session pair | Red-link UI between specific steps; no spam |
+| Flag lifecycle | open → **landed** (one side pushed → other side told to rebase) → closed (dismiss / session ends / both pushed) | Push makes a conflict real for the other side |
+| Notify | In-session warning via PreToolUse/UserPromptSubmit (primary) + dashboard alerts (targeted + team-wide) | Dev hears about it before pushing |
+| Warnings | Warn, never block; failures fail open | Overlap can never hurt dev experience |
+| Chat agent | Tool-use loop over DB query tools | Tokens scale with question, not org size |
+| Budget | `ANALYST_MODE=mock` (default, no API calls) / `live` (Haiku + prompt caching); daily call cap in DB | Limited test tokens |
+| Real-time | One WS channel per org; typed messages; per-org sequence numbers + resync from DB; single `publish()` choke point | Reconnect safety; Redis swap-in later for scale |
+| Invites | Expiring, reusable join links | No email service |
+| Deploy | EC2 early (end of week 1); Docker Compose + Caddy; Elastic IP + `sslip.io`; personal domain later. No Kubernetes | One box, three containers |
+
+### Normalized event (data contract)
+
+```json
+{
+  "session_id": "abc", "agent_kind": "claude_code",
+  "repo_remote": "github.com/drewbomar/overlap-demo",
+  "branch": "feat/refunds", "base_commit": "9f1c…",
+  "event_type": "tool_use", "kind": "edit", "target": "billing/charge.py",
+  "turn_id": "t-12", "ts": "2026-11-21T15:04:05Z"
+}
+```
+
+WebSocket messages: `event.created`, `turn.opened`, `turn.closed`, `session.status`, `flag.created`, `flag.updated` — each with `{seq, org_id, data}`.
+
+### Tables
+
+`users`, `organizations`, `memberships`, `api_tokens`, `invites`, `repos`, `sessions`, `turns`, `session_events`, `conflict_flags`, `analyst_usage` (daily cap).
+
+---
+
+## Phases
+
+Legend: **[D]** Drew types (full code given in chat with explanations) · **[C]** Claude writes (shown first)
+
+### Phase 1 — Skeleton + local infra · Nov 21–22
+- [ ] [C] Folder skeleton, `.gitignore`, `.env.example`
+- [x] [C] `docker-compose.yml` with Postgres (host port 5433)
+- [x] [C] `backend/` uv project, FastAPI app with `/api/health`, settings from env
+- [x] [D] First SQLAlchemy model (`User`) + DB session wiring
+- [ ] [C] Alembic init + first migration
+- [ ] [C] `frontend/` Next.js init, `/api` rewrite, ESLint + Prettier; Black for backend
+
+### Phase 2 — Data model + accounts · Nov 22–24
+- [ ] [C] Remaining models + migrations (FKs, indexes)
+- [ ] [C] Auth: register / login / logout, session cookie, argon2
+- [ ] [C] Orgs, invite links, API token generation (hashed), connect repo
+- [ ] [C] Minimal pages: login, register, org settings
+
+### Phase 3 — Ingest + agent kit · Nov 24–28 (Thanksgiving Nov 26)
+- [ ] [D] Ingest endpoint + Claude Code → normalized adapter
+- [ ] [D] Hook script (stdlib, 2s timeout, fail-open)
+- [ ] [C] Session status / turn bookkeeping, 1h inactivity sweeper
+- [ ] [C] Simulator script (fake multi-dev events)
+- [ ] [C] Create `overlap-demo` repo
+- [ ] [C] **Deploy to EC2**: Compose, Caddy, Elastic IP, sslip.io; hooks tested against it
+
+### Phase 4 — Real-time dashboard (baseline) · Nov 28–30
+- [ ] [D] `publish()` + WebSocket endpoint + seq resync
+- [ ] [D] First dashboard component (sessions grouped by dev + branch, files touched) — rubric baseline; replaced/augmented by visualization in Phase 6
+
+### Phase 5 — Analyst + warnings + MCP · Nov 30–Dec 2
+- [ ] [D] Stage 1 SQL overlap + Stage 2 analyst (mock first, then live)
+- [ ] [C] Flag lifecycle (open → landed → closed), daily cap
+- [ ] [D] In-session warnings (PreToolUse / UserPromptSubmit output)
+- [ ] [D] MCP server: `report_goal`, `check_overlap`
+- [ ] [C] Dashboard alerts (targeted + team-wide)
+
+### Phase 6 — Chat + visualization (creative) · Dec 2–4
+- [ ] [D] Chat agent tool loop
+- [ ] [D]/[C] Agent visualization (design from separate session)
+
+### Phase 7 — Polish · Dec 4–6
+- [ ] [C] Responsive layout, animations for new sessions/flags
+- [ ] [C] HTML validator pass, lint/format pass
+- [ ] Demo rehearsal: 2–3 real sessions (+ TA's session) on `overlap-demo`
+
+### Dec 6–7 — Buffer + submission
+- [ ] README (name/ID), AI reflection, `CSE_3300_AI_LOG.md`
+
+### Stretch (week 2+, in order)
+1. Repo file tree + contents via read-only GitHub token (stored encrypted)
+2. Detect pushes made outside the agent
+3. "Connect GitHub" OAuth (Authlib)
+4. Codex adapter
+5. One-line CLI install
