@@ -8,8 +8,8 @@ Coordination board for teams using coding agents. Agent sessions report what the
 
 ## Status
 
-- **Current phase:** 1 — Skeleton + local infra
-- **Last updated:** 2026-11-23
+- **Current phase:** 2 — Data model + accounts (Phase 1 complete)
+- **Last updated:** 2026-11-24
 - **Open decision:** visualization component (being explored in a separate session; backend data contract supports all candidate designs)
 - **Env notes:** Postgres.app already listens on 5432 → Docker Postgres uses **5433**. `uv` installed, Docker Desktop must be running.
 
@@ -81,12 +81,12 @@ WebSocket messages: `event.created`, `turn.opened`, `turn.closed`, `session.stat
 Legend: **[D]** Drew types (full code given in chat with explanations) · **[C]** Claude writes (shown first)
 
 ### Phase 1 — Skeleton + local infra · Nov 21–22
-- [ ] [C] Folder skeleton, `.gitignore`, `.env.example`
+- [x] [C] Folder skeleton, `.gitignore`, `.env.example`
 - [x] [C] `docker-compose.yml` with Postgres (host port 5433)
 - [x] [C] `backend/` uv project, FastAPI app with `/api/health`, settings from env
 - [x] [D] First SQLAlchemy model (`User`) + DB session wiring
-- [ ] [C] Alembic init + first migration
-- [ ] [C] `frontend/` Next.js init, `/api` rewrite, ESLint + Prettier; Black for backend
+- [x] [C] Alembic init + first migration
+- [x] [C] `frontend/` Next.js init, `/api` rewrite, ESLint + Prettier; Black for backend
 
 ### Phase 2 — Data model + accounts · Nov 22–24
 - [ ] [C] Remaining models + migrations (FKs, indexes)
