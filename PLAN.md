@@ -72,7 +72,7 @@ WebSocket messages: `event.created`, `turn.opened`, `turn.closed`, `session.stat
 
 ### Tables
 
-`users`, `organizations`, `memberships`, `api_tokens`, `invites`, `repos`, `sessions`, `turns`, `session_events`, `conflict_flags`, `analyst_usage` (daily cap).
+`users`, `organizations`, `memberships`, `login_sessions`, `api_tokens` (user + org), `invites`, `repos`, `sessions`, `turns`, `session_events`, `conflict_flags`, `analyst_usage` (app-wide daily cap).
 
 ---
 
@@ -89,7 +89,7 @@ Legend: **[D]** Drew types (full code given in chat with explanations) · **[C]*
 - [x] [C] `frontend/` Next.js init, `/api` rewrite, ESLint + Prettier; Black for backend
 
 ### Phase 2 — Data model + accounts · Nov 22–24
-- [ ] [C] Remaining models + migrations (FKs, indexes)
+- [x] [C] Remaining models + migrations (FKs, indexes)
 - [ ] [C] Auth: register / login / logout, session cookie, argon2
 - [ ] [C] Orgs, invite links, API token generation (hashed), connect repo
 - [ ] [C] Minimal pages: login, register, org settings
