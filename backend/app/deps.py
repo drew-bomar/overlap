@@ -6,7 +6,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.db import get_db
-from app.models import LoginSession, User
+from app.models import LoginSession, Membership, User
 from app.security import hash_token
 
 SESSION_COOKIE = "overlap_session"
@@ -34,3 +34,23 @@ def get_current_user(
 
 
 CurrentUser = Annotated[User, Depends(get_current_user)]
+
+
+def get_membership(org_id: int, user: CurrentUser, db: DbSession) -> Membership:
+    membership = db.get(Membership, (user.id, org_id))
+    if membership is None:
+        # 404, not 403, so outsiders can't tell which orgs exist
+        raise HTTPException(404, "Organization not found")
+    return membership
+
+
+Member = Annotated[Membership, Depends(get_membership)]
+
+
+def require_admin(membership: Member) -> Membership:
+    if membership.role != "admin":
+        raise HTTPException(403, "Only org admins can do that")
+    return membership
+
+
+Admin = Annotated[Membership, Depends(require_admin)]

@@ -91,7 +91,7 @@ Legend: **[D]** Drew types (full code given in chat with explanations) · **[C]*
 ### Phase 2 — Data model + accounts · Nov 22–24
 - [x] [C] Remaining models + migrations (FKs, indexes)
 - [x] [C] Auth: register / login / logout, session cookie, argon2
-- [ ] [C] Orgs, invite links, API token generation (hashed), connect repo
+- [x] [C] Orgs, invite links, API token generation (hashed), connect repo
 - [ ] [C] Minimal pages: login, register, org settings
 
 ### Phase 3 — Ingest + agent kit · Nov 24–28 (Thanksgiving Nov 26)
