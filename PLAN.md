@@ -8,8 +8,8 @@ Coordination board for teams using coding agents. Agent sessions report what the
 
 ## Status
 
-- **Current phase:** 2 — Data model + accounts (Phase 1 complete)
-- **Last updated:** 2026-11-24
+- **Current phase:** 3 — Ingest + agent kit (Phases 1–2 complete)
+- **Last updated:** 2026-11-27
 - **Open decision:** visualization component (being explored in a separate session; backend data contract supports all candidate designs)
 - **Env notes:** Postgres.app already listens on 5432 → Docker Postgres uses **5433**. `uv` installed, Docker Desktop must be running.
 
@@ -92,7 +92,7 @@ Legend: **[D]** Drew types (full code given in chat with explanations) · **[C]*
 - [x] [C] Remaining models + migrations (FKs, indexes)
 - [x] [C] Auth: register / login / logout, session cookie, argon2
 - [x] [C] Orgs, invite links, API token generation (hashed), connect repo
-- [ ] [C] Minimal pages: login, register, org settings
+- [x] [C] Minimal pages: login, register, org settings, join link
 
 ### Phase 3 — Ingest + agent kit · Nov 24–28 (Thanksgiving Nov 26)
 - [ ] [D] Ingest endpoint + Claude Code → normalized adapter

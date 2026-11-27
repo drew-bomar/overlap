@@ -24,3 +24,13 @@ body {
   color: var(--foreground);
   font-family: Arial, Helvetica, sans-serif;
 }
+
+/* plain shared styles until the real design lands in Phase 7 */
+@layer components {
+  .field {
+    @apply rounded border border-gray-400 bg-transparent px-3 py-2;
+  }
+  .btn {
+    @apply inline-block rounded bg-foreground px-4 py-2 text-background disabled:opacity-50;
+  }
+}
