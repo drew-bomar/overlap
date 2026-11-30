@@ -132,12 +132,19 @@ class AgentSession(Base):
 
 class Turn(Base):
     __tablename__ = "turns"
+    __table_args__ = (
+        UniqueConstraint("session_id", "external_id", name="uq_turns_session_external"),
+    )
 
     id: Mapped[int] = mapped_column(primary_key=True)
     session_id: Mapped[int] = mapped_column(
         ForeignKey("sessions.id", ondelete="CASCADE"), index=True
     )
+    # the agent's own id for the prompt that started this turn (prompt_id)
+    external_id: Mapped[str | None] = mapped_column(String(100))
     goal: Mapped[str | None] = mapped_column(String(300))
+    # first line of the agent's final message, e.g. "Renamed charge()..."
+    summary: Mapped[str | None] = mapped_column(String(300))
     started_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now()
     )
@@ -148,7 +155,13 @@ class Turn(Base):
 
 class SessionEvent(Base):
     __tablename__ = "session_events"
-    __table_args__ = (Index("ix_session_events_target_kind", "target", "kind"),)
+    __table_args__ = (
+        Index("ix_session_events_target_kind", "target", "kind"),
+        # a retried hook sends the same tool_use_id again; store it once
+        UniqueConstraint(
+            "session_id", "tool_use_id", name="uq_events_session_tool_use"
+        ),
+    )
 
     id: Mapped[int] = mapped_column(primary_key=True)
     session_id: Mapped[int] = mapped_column(
@@ -158,6 +171,7 @@ class SessionEvent(Base):
         ForeignKey("turns.id", ondelete="CASCADE"), index=True
     )
     event_type: Mapped[str] = mapped_column(String(30))
+    tool_use_id: Mapped[str | None] = mapped_column(String(100))
     kind: Mapped[str | None] = mapped_column(String(20))
     target: Mapped[str | None] = mapped_column(String(500))
     branch: Mapped[str | None] = mapped_column(String(255))

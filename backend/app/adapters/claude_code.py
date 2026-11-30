@@ -1,0 +1,91 @@
+import re
+from typing import Any
+
+from app.schemas import Kind, NormalizedEvent
+
+# file is used to receive claude code's raw hook JSON triggered on an event --> adapt this into our normalized event format in schemas.py
+
+# maps claude code tool name to our agent neutral kind, anything else falls into other
+TOOL_KINDS: dict[str, Kind] = {
+    "Read": "read",
+    "Edit": "edit",
+    "Write": "write",
+    "NotebookEdit": "edit",
+    "Bash": "bash",
+    "Glob": "search",
+    "Grep": "search",
+}
+
+GIT_PUSH = re.compile(r"\bgit\s+push\b")
+MAX_TARGET = 500  # session_events.target is String(500)
+MAX_LABEL = 100  # fallback goal / summary length
+
+
+def first_line(text: Any, limit: int = MAX_LABEL) -> str | None:
+    if not isinstance(text, str) or not text.strip():
+        return None
+    return text.strip().splitlines()[0][:limit]
+
+
+def repo_relative(path: str, root: str | None) -> str | None:
+    """/Users/drew/clones/x/billing/api.py --> billing/api.py"""
+    if not root:
+        return None
+    root = root.rstrip("/") + "/"
+    if not path.startswith(root):
+        return None  # outside the repo
+    return path[len(root) :]
+
+
+def tool_fields(payload: dict[str, Any], root: str | None) -> dict[str, Any]:
+    tool_input = payload.get("tool_input") or {}
+    kind = TOOL_KINDS.get(payload.get("tool_name", ""), "other")
+    target = None
+
+    if kind == "bash":
+        target = str(tool_input.get("command", ""))
+        if GIT_PUSH.search(target):
+            kind = "push"
+    elif kind == "search":
+        target = tool_input.get("pattern")
+    elif kind != "other":
+        path = tool_input.get("file_path") or tool_input.get("notebook_path")
+        if isinstance(path, str):
+            target = repo_relative(path, root)
+
+    return {
+        "kind": kind,
+        "target": target[:MAX_TARGET] if target else None,
+        "tool_use_id": payload.get("tool_use_id"),
+    }
+
+
+def normalize(payload: dict[str, Any], root: str | None) -> NormalizedEvent | None:
+    """Raw Claude Code hook JSON -> NormalizedEvent. None means "ignore this"."""
+    session_id = payload.get("session_id")
+    if not isinstance(session_id, str):
+        return None
+    base = {
+        "external_session_id": session_id,
+        "turn_external_id": payload.get("prompt_id"),
+    }
+
+    match payload.get("hook_event_name"):
+        case "SessionStart":
+            return NormalizedEvent(**base, event_type="session_start")
+        case "UserPromptSubmit":
+            goal = first_line(payload.get("prompt"))
+            return NormalizedEvent(**base, event_type="prompt", goal=goal)
+        case "PreToolUse":
+            fields = tool_fields(payload, root)
+            return NormalizedEvent(**base, event_type="pre_tool", **fields)
+        case "PostToolUse":
+            fields = tool_fields(payload, root)
+            return NormalizedEvent(**base, event_type="tool_use", **fields)
+        case "Stop":
+            summary = first_line(payload.get("last_assistant_message"))
+            return NormalizedEvent(**base, event_type="stop", summary=summary)
+        case "SessionEnd":
+            return NormalizedEvent(**base, event_type="session_end")
+        case _:
+            return None

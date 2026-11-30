@@ -42,7 +42,7 @@ Coordination board for teams using coding agents. Agent sessions report what the
 | Events | Provider-agnostic normalized shape; adapters per agent (`agent_kind`) | Codex later without schema changes |
 | Capture | Every tool use: `kind` (read/edit/write/bash/push) + `target`; repo-relative paths; branch + base commit | Reads are early signal; drop noisy kinds later |
 | Repo identity | Normalized git remote URL; org must **connect** repo first; unconnected → dropped | Cross-machine identity + privacy |
-| Grouping | Events belong to **turns** (prompt → Stop) | One semantic step = one card |
+| Grouping | session → **task** → **turn** → events. Turn = one prompt + the work it caused (hook boundaries, keyed by `prompt_id`). Task = consecutive turns with one goal, declared by the agent via MCP `report_goal` (Phase 5); no report → each turn is its own task | Turns are exact and free; tasks are the semantic card the UI shows |
 | Session status | active (in turn) · idle (after Stop) · ended (SessionEnd or 1h inactivity) | Stop fires every turn, not at exit |
 | Goal | Agent self-reports via MCP `report_goal`; fallback = first ~100 chars of prompt | Zero board-side tokens |
 | Analyst | Stage 1 SQL overlap per event (edits/writes conflict; reads = potential). Stage 2 Haiku judges at turn end | Cheap, explainable, ~1 call per turn |
@@ -72,7 +72,7 @@ WebSocket messages: `event.created`, `turn.opened`, `turn.closed`, `session.stat
 
 ### Tables
 
-`users`, `organizations`, `memberships`, `login_sessions`, `api_tokens` (user + org), `invites`, `repos`, `sessions`, `turns`, `session_events`, `conflict_flags`, `analyst_usage` (app-wide daily cap).
+`users`, `organizations`, `memberships`, `login_sessions`, `api_tokens` (user + org), `invites`, `repos`, `sessions`, `turns` (external_id = prompt_id, summary), `session_events` (tool_use_id), `tasks` (Phase 5), `conflict_flags`, `analyst_usage` (app-wide daily cap).
 
 ---
 
@@ -111,6 +111,7 @@ Legend: **[D]** Drew types (full code given in chat with explanations) · **[C]*
 - [ ] [C] Flag lifecycle (open → landed → closed), daily cap
 - [ ] [D] In-session warnings (PreToolUse / UserPromptSubmit output)
 - [ ] [D] MCP server: `report_goal`, `check_overlap`
+- [ ] [C] `tasks` table + `turns.task_id`; nudges so agents call `report_goal` (tool description, SessionStart context, PreToolUse reminder when missing)
 - [ ] [C] Dashboard alerts (targeted + team-wide)
 
 ### Phase 6 — Chat + visualization (creative) · Dec 2–4
