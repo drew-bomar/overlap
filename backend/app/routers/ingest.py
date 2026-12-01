@@ -1,0 +1,160 @@
+from datetime import datetime, timezone
+
+from fastapi import APIRouter
+from sqlalchemy import select
+from sqlalchemy.dialects.postgresql import insert
+from sqlalchemy.orm import Session
+
+from app.adapters import claude_code
+from app.deps import DbSession, TokenAuth
+from app.models import AgentSession, ApiToken, Repo, SessionEvent, Turn
+from app.remotes import normalize_remote
+from app.schemas import GitContext, IngestRequest, NormalizedEvent
+
+router = APIRouter(prefix="/api/ingest", tags=["ingest"])
+
+# agent_kind -> adapter; a Codex adapter would be one more line here
+ADAPTERS = {"claude_code": claude_code.normalize}
+
+
+def find_repo(db: Session, org_id: int, remote: str | None) -> Repo | None:
+    """Find the connected repo matching the hook's git remote within the token's org.
+
+    Returns None if the remote is missing, unparseable, or not connected to this org.
+    """
+    if not remote:
+        return None
+    try:
+        normalized = normalize_remote(remote)
+    except ValueError:
+        return None
+    return db.scalar(
+        select(Repo).where(Repo.org_id == org_id, Repo.remote == normalized)
+    )
+
+
+def get_or_create_session(
+    db: Session, token: ApiToken, repo: Repo, agent_kind: str, external_id: str
+) -> AgentSession:
+    """Return our AgentSession row for this agent session, creating it on first sight.
+
+    external_id is the agent's own session id; together with user, repo and
+    agent_kind it uniquely identifies one session.
+    """
+    key = {
+        "user_id": token.user_id,
+        "repo_id": repo.id,
+        "agent_kind": agent_kind,
+        "external_id": external_id,
+    }
+    # insert if new; if two hooks race to create it, the loser does nothing
+    db.execute(insert(AgentSession).values(**key).on_conflict_do_nothing())
+    return db.scalar(select(AgentSession).filter_by(**key))
+
+
+def current_turn(
+    db: Session, session: AgentSession, external_id: str | None
+) -> Turn | None:
+    """Find the turn an event belongs to: by prompt_id if given, else the newest open turn.
+
+    Returns None if the session has no matching turn (e.g. events before the first prompt).
+    """
+    query = select(Turn).where(Turn.session_id == session.id)
+    if external_id:
+        query = query.where(Turn.external_id == external_id)
+    else:
+        query = query.where(Turn.ended_at.is_(None)).order_by(Turn.id.desc())
+    return db.scalars(query).first()
+
+
+def close_open_turns(db: Session, session: AgentSession, now: datetime) -> None:
+    """Mark every unfinished turn in the session as ended at `now`.
+
+    Used when a new prompt or SessionEnd arrives, so a lost Stop hook can't leave a turn open forever.
+    """
+    for turn in db.scalars(
+        select(Turn).where(Turn.session_id == session.id, Turn.ended_at.is_(None))
+    ):
+        turn.ended_at = now
+
+
+def apply_event(
+    db: Session, session: AgentSession, event: NormalizedEvent, git: GitContext
+) -> None:
+    """Update the database for one normalized event: session status, turns, and tool events.
+
+    Does not commit; the caller commits once everything for the request succeeded.
+    """
+    now = datetime.now(timezone.utc)
+    session.last_event_at = now
+    session.branch = git.branch or session.branch
+    session.base_commit = git.base_commit or session.base_commit
+
+    match event.event_type:
+        case "session_start":
+            session.status = "idle"
+        case "prompt":
+            if current_turn(db, session, event.turn_external_id) is None:
+                close_open_turns(db, session, now)
+                db.add(
+                    Turn(
+                        session_id=session.id,
+                        external_id=event.turn_external_id,
+                        goal=event.goal,
+                    )
+                )
+            session.status = "active"
+        case "tool_use":
+            turn = current_turn(db, session, event.turn_external_id)
+            # a retried hook resends the same tool_use_id; store it once
+            db.execute(
+                insert(SessionEvent)
+                .values(
+                    session_id=session.id,
+                    turn_id=turn.id if turn else None,
+                    event_type=event.event_type,
+                    tool_use_id=event.tool_use_id,
+                    kind=event.kind,
+                    target=event.target,
+                    branch=session.branch,
+                    base_commit=session.base_commit,
+                )
+                .on_conflict_do_nothing()
+            )
+            session.status = "active"
+        case "stop":
+            turn = current_turn(db, session, event.turn_external_id)
+            if turn:
+                turn.summary = event.summary
+                turn.ended_at = now
+            session.status = "idle"
+        case "session_end":
+            close_open_turns(db, session, now)
+            session.status = "ended"
+        case "pre_tool":
+            pass  # nothing stored; Phase 5 answers with warnings here
+
+
+@router.post("", status_code=202)
+def ingest(body: IngestRequest, token: TokenAuth, db: DbSession):
+    """Endpoint the hook script posts every agent event to.
+
+    Returns {"status": ...}: "ignored" (adapter skipped it), "dropped" (repo not
+    connected to the token's org), or "stored".
+    """
+    adapter = ADAPTERS.get(body.agent_kind)
+    event = adapter(body.payload, body.git.root) if adapter else None
+    if event is None:
+        return {"status": "ignored"}
+
+    repo = find_repo(db, token.org_id, body.git.remote)
+    if repo is None:
+        # repo not connected to this org: drop it, never store private work
+        return {"status": "dropped"}
+
+    session = get_or_create_session(
+        db, token, repo, body.agent_kind, event.external_session_id
+    )
+    apply_event(db, session, event, body.git)
+    db.commit()
+    return {"status": "stored"}

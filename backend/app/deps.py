@@ -1,12 +1,12 @@
 from datetime import datetime, timezone
 from typing import Annotated
 
-from fastapi import Cookie, Depends, HTTPException
+from fastapi import Cookie, Depends, Header, HTTPException
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.db import get_db
-from app.models import LoginSession, Membership, User
+from app.models import ApiToken, LoginSession, Membership, User
 from app.security import hash_token
 
 SESSION_COOKIE = "overlap_session"
@@ -54,3 +54,26 @@ def require_admin(membership: Member) -> Membership:
 
 
 Admin = Annotated[Membership, Depends(require_admin)]
+
+
+def get_api_token(
+    db: DbSession,
+    authorization: Annotated[str | None, Header()] = None,
+) -> ApiToken:
+    """For the hook script and MCP server: `Authorization: Bearer ovl_...`."""
+    scheme, _, token = (authorization or "").partition(" ")
+    row = None
+    if scheme.lower() == "bearer" and token:
+        row = db.scalar(
+            select(ApiToken).where(
+                ApiToken.token_hash == hash_token(token),
+                ApiToken.revoked_at.is_(None),
+            )
+        )
+    if row is None:
+        raise HTTPException(401, "Invalid or revoked API token")
+    return row
+
+
+# the token row carries both user_id and org_id, so ingest knows who and where
+TokenAuth = Annotated[ApiToken, Depends(get_api_token)]
