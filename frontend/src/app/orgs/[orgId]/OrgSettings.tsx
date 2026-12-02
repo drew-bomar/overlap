@@ -12,6 +12,12 @@ import {
   type Token,
 } from "@/lib/api";
 
+// One-line setup: downloads the installer from this server and runs it with the new token.
+function installCommand(token: string) {
+  const origin = window.location.origin;
+  return `curl -fsSL ${origin}/api/agent-kit/install.py | python3 - --url ${origin} --token ${token}`;
+}
+
 export default function OrgSettings() {
   const { orgId } = useParams<{ orgId: string }>();
   const base = `/orgs/${orgId}`;
@@ -159,11 +165,23 @@ export default function OrgSettings() {
           Your agent hooks use a token to report activity to this org.
         </p>
         {newToken && (
-          <div className="mb-3 rounded border border-amber-400 p-3">
-            <p className="mb-1 text-sm font-semibold">
-              Copy this now. It will not be shown again.
+          <div className="mb-3 flex flex-col gap-2 rounded border border-amber-400 p-3">
+            <p className="text-sm font-semibold">
+              Run this in a terminal to connect Claude Code on this machine. The
+              token is only shown once.
             </p>
-            <code className="break-all">{newToken}</code>
+            <code className="break-all rounded bg-gray-100 p-2 text-sm dark:bg-gray-800">
+              {installCommand(newToken)}
+            </code>
+            <button
+              type="button"
+              onClick={() =>
+                navigator.clipboard.writeText(installCommand(newToken))
+              }
+              className="btn self-start"
+            >
+              Copy command
+            </button>
           </div>
         )}
         <ul className="mb-2 flex flex-col gap-1">

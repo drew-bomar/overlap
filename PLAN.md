@@ -9,7 +9,7 @@ Coordination board for teams using coding agents. Agent sessions report what the
 ## Status
 
 - **Current phase:** 3 — Ingest + agent kit (Phases 1–2 complete)
-- **Last updated:** 2026-11-27
+- **Last updated:** 2026-12-01
 - **Open decision:** visualization component (being explored in a separate session; backend data contract supports all candidate designs)
 - **Env notes:** Postgres.app already listens on 5432 → Docker Postgres uses **5433**. `uv` installed, Docker Desktop must be running.
 
@@ -95,8 +95,9 @@ Legend: **[D]** Drew types (full code given in chat with explanations) · **[C]*
 - [x] [C] Minimal pages: login, register, org settings, join link
 
 ### Phase 3 — Ingest + agent kit · Nov 24–28 (Thanksgiving Nov 26)
-- [ ] [D] Ingest endpoint + Claude Code → normalized adapter
-- [ ] [D] Hook script (stdlib, 2s timeout, fail-open)
+- [x] [D] Ingest endpoint + Claude Code → normalized adapter
+- [x] [D] Hook script (stdlib, Python 3.8+, fail-open, trims file contents)
+- [x] [C] One-line installer: org page shows `curl <host>/api/agent-kit/install.py | python3 - --url … --token …`; user-level hooks in `~/.claude/settings.json`, `--uninstall`
 - [ ] [C] Session status / turn bookkeeping, 1h inactivity sweeper
 - [ ] [C] Simulator script (fake multi-dev events)
 - [ ] [C] Create `overlap-demo` repo

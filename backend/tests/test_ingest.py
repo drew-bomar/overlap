@@ -125,3 +125,16 @@ def test_pre_tool_stores_nothing(client, engine):
     headers = setup_org(client)
     send(client, headers, "PreToolUse", **edit("a.py"))
     assert db_rows(engine, SessionEvent) == []
+
+
+def test_agent_kit_check_and_download(client):
+    headers = setup_org(client)
+    assert client.get("/api/agent-kit/check").status_code == 401
+    assert client.get("/api/agent-kit/check", headers=headers).json() == {
+        "user": "alice",
+        "org": "Acme",
+    }
+    r = client.get("/api/agent-kit/overlap_hook.py")
+    assert r.status_code == 200 and "def main" in r.text
+    assert client.get("/api/agent-kit/config.py").status_code == 404
+    assert client.get("/api/agent-kit/..%2F.env").status_code == 404
