@@ -1,0 +1,16 @@
+# SITE_ADDRESS is e.g. 18-224-169-35.sslip.io; Caddy gets an HTTPS certificate for it automatically.
+{$SITE_ADDRESS} {
+	encode gzip
+
+	# API (and WebSockets in Phase 4) go straight to FastAPI
+	handle /api/* {
+		reverse_proxy backend:8000
+	}
+	handle /ws* {
+		reverse_proxy backend:8000
+	}
+	# everything else is a page
+	handle {
+		reverse_proxy frontend:3000
+	}
+}
