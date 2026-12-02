@@ -26,10 +26,16 @@ EVENTS = (
     "UserPromptSubmit",
     "PreToolUse",
     "PostToolUse",
+    "PostToolUseFailure",
     "Stop",
+    "StopFailure",
     "SessionEnd",
 )
-TOOL_EVENTS = ("PreToolUse", "PostToolUse")  # these need a matcher; "*" = every tool
+TOOL_EVENTS = (
+    "PreToolUse",
+    "PostToolUse",
+    "PostToolUseFailure",
+)  # these need a matcher; "*" = every tool
 
 
 def fetch(url, token=None):

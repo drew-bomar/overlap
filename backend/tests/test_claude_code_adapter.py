@@ -76,4 +76,17 @@ def test_ignores_garbage():
 
 def test_long_command_is_cut():
     e = normalize(tool("Bash", {"command": "echo " + "y" * 1000}), ROOT)
-    assert len(e.target) == 500
+    assert len(e.target) == 200
+
+
+def test_heredoc_code_not_stored():
+    command = "python3 - <<'EOF'\nopen('shop/billing.py', 'w').write(secret)\nEOF"
+    e = normalize(tool("Bash", {"command": command}), ROOT)
+    assert e.target == "python3 - <<'EOF'"
+
+
+def test_failure_events_still_count():
+    e = normalize(tool("Bash", {"command": "pytest"}, hook="PostToolUseFailure"), ROOT)
+    assert (e.event_type, e.kind) == ("tool_use", "bash")
+    e = normalize(event("StopFailure"), ROOT)
+    assert e.event_type == "stop"

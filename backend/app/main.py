@@ -1,10 +1,23 @@
+import asyncio
+from contextlib import asynccontextmanager
+
 from fastapi import FastAPI
 from sqlalchemy import text
 
 from app.db import engine
 from app.routers import agent_kit, auth, ingest, invites, orgs, repos, tokens
+from app.sweeper import sweep_forever
 
-app = FastAPI(title="Overlap")
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    """Start background jobs when the server boots and stop them on shutdown."""
+    sweeper = asyncio.create_task(sweep_forever())
+    yield
+    sweeper.cancel()
+
+
+app = FastAPI(title="Overlap", lifespan=lifespan)
 app.include_router(auth.router)
 app.include_router(orgs.router)
 app.include_router(invites.router)

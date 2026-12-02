@@ -19,6 +19,8 @@ TOOL_KINDS: dict[str, Kind] = {
 GIT_PUSH = re.compile(r"\bgit\s+push\b")
 MAX_TARGET = 500  # session_events.target is String(500)
 MAX_LABEL = 100  # fallback goal / summary length
+# first line only: enough to recognize the command without storing code from heredocs
+MAX_COMMAND = 200
 
 
 def first_line(text: Any, limit: int = MAX_LABEL) -> str | None:
@@ -43,9 +45,10 @@ def tool_fields(payload: dict[str, Any], root: str | None) -> dict[str, Any]:
     target = None
 
     if kind == "bash":
-        target = str(tool_input.get("command", ""))
-        if GIT_PUSH.search(target):
+        command = str(tool_input.get("command", ""))
+        if GIT_PUSH.search(command):
             kind = "push"
+        target = first_line(command, MAX_COMMAND)
     elif kind == "search":
         target = tool_input.get("pattern")
     elif kind != "other":
@@ -79,10 +82,12 @@ def normalize(payload: dict[str, Any], root: str | None) -> NormalizedEvent | No
         case "PreToolUse":
             fields = tool_fields(payload, root)
             return NormalizedEvent(**base, event_type="pre_tool", **fields)
-        case "PostToolUse":
+        # a failed command (e.g. tests exit 1) may still have edited files
+        case "PostToolUse" | "PostToolUseFailure":
             fields = tool_fields(payload, root)
             return NormalizedEvent(**base, event_type="tool_use", **fields)
-        case "Stop":
+        # StopFailure = the turn died on an error; it still ends the turn
+        case "Stop" | "StopFailure":
             summary = first_line(payload.get("last_assistant_message"))
             return NormalizedEvent(**base, event_type="stop", summary=summary)
         case "SessionEnd":

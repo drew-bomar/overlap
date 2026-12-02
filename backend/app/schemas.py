@@ -17,6 +17,8 @@ class GitContext(BaseModel):
     branch: str | None = None
     base_commit: str | None = None
     root: str | None = None
+    # repo-relative files a Bash command wrote to (the hook brackets each Bash call)
+    changed_files: list[str] = Field(default_factory=list, max_length=50)
 
 
 class IngestRequest(BaseModel):

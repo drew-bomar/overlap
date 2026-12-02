@@ -7,11 +7,18 @@ developer has. It must never break the developer's session: any failure exits 0 
 
 import json
 import os
+import re
 import subprocess
 import sys
+import time
 import urllib.request
 
 CONFIG_PATH = os.path.expanduser("~/.config/overlap/config.json")
+# Bash start times, one file per tool_use_id, so PostToolUse knows when the command began
+PENDING_DIR = os.path.expanduser("~/.config/overlap/pending")
+SAFE_ID = re.compile(r"^[A-Za-z0-9_-]{1,100}$")  # tool_use_id becomes a filename
+MAX_CHANGED = 50
+STALE_PENDING = 3600  # seconds; leftovers from interrupted commands
 POST_TIMEOUT = 1.5  # seconds; SessionEnd hooks only get ~1.5s total
 GIT_TIMEOUT = 0.5
 MAX_TEXT = 1000  # the server only keeps the first line of prompts / replies
@@ -66,6 +73,72 @@ def git_context(cwd):
     }
 
 
+def mark_bash_start(tool_use_id):
+    """Save the moment a Bash command starts, keyed by its tool_use_id."""
+    os.makedirs(PENDING_DIR, exist_ok=True)
+    with open(os.path.join(PENDING_DIR, tool_use_id), "w") as f:
+        f.write(str(time.time()))
+
+
+def pop_bash_start(tool_use_id):
+    """Return (and forget) when this Bash command started, or None if we never saw it start."""
+    path = os.path.join(PENDING_DIR, tool_use_id)
+    try:
+        with open(path) as f:
+            started = float(f.read())
+        os.remove(path)
+        return started
+    except (OSError, ValueError):
+        return None
+
+
+def clear_stale_pending():
+    """Delete start markers whose PostToolUse never came (e.g. the user interrupted)."""
+    if not os.path.isdir(PENDING_DIR):
+        return
+    cutoff = time.time() - STALE_PENDING
+    for name in os.listdir(PENDING_DIR):
+        path = os.path.join(PENDING_DIR, name)
+        try:
+            if os.path.getmtime(path) < cutoff:
+                os.remove(path)
+        except OSError:
+            pass
+
+
+def files_changed_since(root, started):
+    """Repo-relative paths written to since `started`, i.e. by the Bash command that just ran.
+
+    git lists the candidates (modified or new files); each file's modified time says when.
+    """
+    changed = []
+    for path in git(root, "ls-files", "--modified", "--others", "--exclude-standard"):
+        try:
+            if os.path.getmtime(os.path.join(root, path)) >= started:
+                changed.append(path)
+        except OSError:
+            pass  # deleted files have no modified time
+    return sorted(set(changed))[:MAX_CHANGED]
+
+
+def track_bash(payload, context):
+    """Bracket each Bash call: remember its start, then report the files it changed.
+
+    Adds context["changed_files"] on PostToolUse so edits made through shell
+    commands show up like Edit tool calls.
+    """
+    tool_use_id = payload.get("tool_use_id")
+    if payload.get("tool_name") != "Bash" or not SAFE_ID.match(str(tool_use_id)):
+        return
+    event = payload.get("hook_event_name")
+    if event == "PreToolUse":
+        mark_bash_start(tool_use_id)
+    elif event in ("PostToolUse", "PostToolUseFailure"):
+        started = pop_bash_start(tool_use_id)
+        if started is not None and context["root"]:
+            context["changed_files"] = files_changed_since(context["root"], started)
+
+
 def trim(payload):
     """Remove what the server doesn't need: file contents, tool output, long text.
 
@@ -105,14 +178,14 @@ def main():
         return
     payload = json.load(sys.stdin)
     cwd = payload.get("cwd") or os.getcwd()
+    context = git_context(cwd)
+    track_bash(payload, context)
+    if payload.get("hook_event_name") == "SessionStart":
+        clear_stale_pending()
     send(
         url,
         token,
-        {
-            "agent_kind": "claude_code",
-            "git": git_context(cwd),
-            "payload": trim(payload),
-        },
+        {"agent_kind": "claude_code", "git": context, "payload": trim(payload)},
     )
 
 

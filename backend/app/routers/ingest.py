@@ -47,9 +47,12 @@ def get_or_create_session(
         "agent_kind": agent_kind,
         "external_id": external_id,
     }
-    # insert if new; if two hooks race to create it, the loser does nothing
-    db.execute(insert(AgentSession).values(**key).on_conflict_do_nothing())
-    return db.scalar(select(AgentSession).filter_by(**key))
+    session = db.scalar(select(AgentSession).filter_by(**key))
+    if session is None:
+        # insert if new; if two hooks race to create it, the loser does nothing
+        db.execute(insert(AgentSession).values(**key).on_conflict_do_nothing())
+        session = db.scalar(select(AgentSession).filter_by(**key))
+    return session
 
 
 def current_turn(
@@ -76,6 +79,37 @@ def close_open_turns(db: Session, session: AgentSession, now: datetime) -> None:
         select(Turn).where(Turn.session_id == session.id, Turn.ended_at.is_(None))
     ):
         turn.ended_at = now
+
+
+def record_changed_files(
+    db: Session, session: AgentSession, turn: Turn | None, files: list[str]
+) -> None:
+    """Store files a Bash command changed as edit events, once per file per turn.
+
+    `files` comes from the hook's before/after check, so these are edits made through
+    shell commands rather than the Edit tool.
+    """
+    for path in files:
+        already = db.scalar(
+            select(SessionEvent.id).where(
+                SessionEvent.session_id == session.id,
+                SessionEvent.turn_id == (turn.id if turn else None),
+                SessionEvent.kind == "edit",
+                SessionEvent.target == path,
+            )
+        )
+        if already is None:
+            db.add(
+                SessionEvent(
+                    session_id=session.id,
+                    turn_id=turn.id if turn else None,
+                    event_type="tool_use",
+                    kind="edit",
+                    target=path[:500],
+                    branch=session.branch,
+                    base_commit=session.base_commit,
+                )
+            )
 
 
 def apply_event(
@@ -121,6 +155,7 @@ def apply_event(
                 )
                 .on_conflict_do_nothing()
             )
+            record_changed_files(db, session, turn, git.changed_files)
             session.status = "active"
         case "stop":
             turn = current_turn(db, session, event.turn_external_id)

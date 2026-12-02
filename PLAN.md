@@ -9,7 +9,7 @@ Coordination board for teams using coding agents. Agent sessions report what the
 ## Status
 
 - **Current phase:** 3 — Ingest + agent kit (Phases 1–2 complete)
-- **Last updated:** 2026-12-01
+- **Last updated:** 2026-12-02
 - **Open decision:** visualization component (being explored in a separate session; backend data contract supports all candidate designs)
 - **Env notes:** Postgres.app already listens on 5432 → Docker Postgres uses **5433**. `uv` installed, Docker Desktop must be running.
 
@@ -40,7 +40,7 @@ Coordination board for teams using coding agents. Agent sessions report what the
 | Frontend | Next.js App Router, TypeScript, Tailwind, ESLint + Prettier; `/api/*` rewritten to FastAPI | Same-origin → simple cookies |
 | Auth | FastAPI-owned: argon2 passwords, httpOnly session cookie, hashed API tokens. GitHub OAuth later (Authlib) | FastAPI is the hub (hooks, MCP, WS, analyst all hit it) |
 | Events | Provider-agnostic normalized shape; adapters per agent (`agent_kind`) | Codex later without schema changes |
-| Capture | Every tool use: `kind` (read/edit/write/bash/push) + `target`; repo-relative paths; branch + base commit | Reads are early signal; drop noisy kinds later |
+| Capture | Every tool use: `kind` (read/edit/write/bash/push) + `target`; repo-relative paths; branch + base commit. Bash edits caught by a per-call before/after mtime window (no agent nudging — Overlap observes, never steers). Bash reads not captured | Reads are early signal; agents often edit via Bash in auto mode |
 | Repo identity | Normalized git remote URL; org must **connect** repo first; unconnected → dropped | Cross-machine identity + privacy |
 | Grouping | session → **task** → **turn** → events. Turn = one prompt + the work it caused (hook boundaries, keyed by `prompt_id`). Task = consecutive turns with one goal, declared by the agent via MCP `report_goal` (Phase 5); no report → each turn is its own task | Turns are exact and free; tasks are the semantic card the UI shows |
 | Session status | active (in turn) · idle (after Stop) · ended (SessionEnd or 1h inactivity) | Stop fires every turn, not at exit |
@@ -98,9 +98,10 @@ Legend: **[D]** Drew types (full code given in chat with explanations) · **[C]*
 - [x] [D] Ingest endpoint + Claude Code → normalized adapter
 - [x] [D] Hook script (stdlib, Python 3.8+, fail-open, trims file contents)
 - [x] [C] One-line installer: org page shows `curl <host>/api/agent-kit/install.py | python3 - --url … --token …`; user-level hooks in `~/.claude/settings.json`, `--uninstall`
-- [ ] [C] Session status / turn bookkeeping, 1h inactivity sweeper
-- [ ] [C] Simulator script (fake multi-dev events)
-- [ ] [C] Create `overlap-demo` repo
+- [x] [C] Session status / turn bookkeeping, 1h inactivity sweeper (`app/sweeper.py`, background task every 5 min)
+- [x] [C] Simulator script (`backend/scripts/simulate.py`: Sim Team org, 1–5 fake devs, overlapping scenarios)
+- [x] [C] Create `overlap-demo` repo (local at `../overlap-demo`, origin `drew-bomar/overlap-demo`; GitHub repo not created yet)
+- [x] [C] Bash edits: hook brackets each Bash call (Pre saves start time, Post/PostToolUseFailure reports files git lists as dirty with mtime ≥ start) → server stores them as `edit` events; Bash target = first line only
 - [ ] [C] **Deploy to EC2**: Compose, Caddy, Elastic IP, sslip.io; hooks tested against it
 
 ### Phase 4 — Real-time dashboard (baseline) · Nov 28–30

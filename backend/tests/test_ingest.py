@@ -138,3 +138,31 @@ def test_agent_kit_check_and_download(client):
     assert r.status_code == 200 and "def main" in r.text
     assert client.get("/api/agent-kit/config.py").status_code == 404
     assert client.get("/api/agent-kit/..%2F.env").status_code == 404
+
+
+def test_bash_changed_files_become_edits_once_per_turn(client, engine):
+    headers = setup_org(client)
+    send(client, headers, "UserPromptSubmit", prompt_id="p1", prompt="x")
+    git = {**GIT, "changed_files": ["shop/billing.py", "tests/test_shop.py"]}
+    bash = {
+        "prompt_id": "p1",
+        "tool_name": "Bash",
+        "tool_input": {"command": "python3 - <<'EOF'"},
+    }
+    send(client, headers, "PostToolUse", git=git, tool_use_id="b1", **bash)
+    send(client, headers, "PostToolUse", git=git, tool_use_id="b2", **bash)
+    events = [(e.kind, e.target) for e in db_rows(engine, SessionEvent)]
+    assert events == [
+        ("bash", "python3 - <<'EOF'"),
+        ("edit", "shop/billing.py"),
+        ("edit", "tests/test_shop.py"),
+        ("bash", "python3 - <<'EOF'"),
+    ]
+
+
+def test_repeat_events_do_not_burn_session_ids(client, engine):
+    headers = setup_org(client)
+    for _ in range(3):
+        send(client, headers, "SessionStart")
+    send(client, headers, "SessionStart", session_id="s2")
+    assert [s.id for s in db_rows(engine, AgentSession)] == [1, 2]
