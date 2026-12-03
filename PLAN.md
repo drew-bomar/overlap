@@ -9,7 +9,7 @@ Coordination board for teams using coding agents. Agent sessions report what the
 ## Status
 
 - **Current phase:** 3 — Ingest + agent kit (Phases 1–2 complete)
-- **Last updated:** 2026-12-02
+- **Last updated:** 2026-12-03
 - **Open decision:** visualization component (being explored in a separate session; backend data contract supports all candidate designs)
 - **Env notes:** Postgres.app already listens on 5432 → Docker Postgres uses **5433**. `uv` installed, Docker Desktop must be running.
 
@@ -68,7 +68,7 @@ Coordination board for teams using coding agents. Agent sessions report what the
 }
 ```
 
-WebSocket messages: `event.created`, `turn.opened`, `turn.closed`, `session.status`, `flag.created`, `flag.updated` — each with `{seq, org_id, data}`.
+WebSocket messages (`/ws?org_id=N`, login cookie): `session.updated` (the whole session card, replaces the browser's copy; covers turn and status changes), `event.created` (one stored tool event, for activity feeds), later `flag.created` / `flag.updated` — each `{seq, org_id, type, data}`. Snapshot: `GET /api/orgs/{id}/board` returns `{seq, sessions}`; a seq gap or reconnect reloads it.
 
 ### Tables
 
@@ -102,10 +102,10 @@ Legend: **[D]** Drew types (full code given in chat with explanations) · **[C]*
 - [x] [C] Simulator script (`backend/scripts/simulate.py`: Sim Team org, 1–5 fake devs, overlapping scenarios)
 - [x] [C] Create `overlap-demo` repo (local at `../overlap-demo`, origin `drew-bomar/overlap-demo`; GitHub repo not created yet)
 - [x] [C] Bash edits: hook brackets each Bash call (Pre saves start time, Post/PostToolUseFailure reports files git lists as dirty with mtime ≥ start) → server stores them as `edit` events; Bash target = first line only
-- [ ] [C] **Deploy to EC2**: Compose, Caddy, Elastic IP, sslip.io; hooks tested against it
+- [x] [C] **Deploy to EC2**: Compose, Caddy, Elastic IP, sslip.io; hooks tested against it
 
 ### Phase 4 — Real-time dashboard (baseline) · Nov 28–30
-- [ ] [D] `publish()` + WebSocket endpoint + seq resync
+- [x] [D] `publish()` + WebSocket endpoint + seq resync (board snapshot endpoint, sweeper publishes ended sessions)
 - [ ] [D] First dashboard component (sessions grouped by dev + branch, files touched) — rubric baseline; replaced/augmented by visualization in Phase 6
 
 ### Phase 5 — Analyst + warnings + MCP · Nov 30–Dec 2
@@ -115,6 +115,7 @@ Legend: **[D]** Drew types (full code given in chat with explanations) · **[C]*
 - [ ] [D] MCP server: `report_goal`, `check_overlap`
 - [ ] [C] `tasks` table + `turns.task_id`; nudges so agents call `report_goal` (tool description, SessionStart context, PreToolUse reminder when missing)
 - [ ] [C] Dashboard alerts (targeted + team-wide)
+- [ ] Stretch: line-level overlap: hook records edited line ranges (Edit tool old/new strings, `git diff -U0` hunks for Bash edits), never code
 
 ### Phase 6 — Chat + visualization (creative) · Dec 2–4
 - [ ] [D] Chat agent tool loop

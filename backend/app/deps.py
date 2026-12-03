@@ -14,20 +14,25 @@ SESSION_COOKIE = "overlap_session"
 DbSession = Annotated[Session, Depends(get_db)]
 
 
+def user_for_login(db: Session, token: str | None) -> User | None:
+    """Look up the user behind a login cookie value; None if missing or expired."""
+    if not token:
+        return None
+    return db.scalar(
+        select(User)
+        .join(LoginSession, LoginSession.user_id == User.id)
+        .where(
+            LoginSession.token_hash == hash_token(token),
+            LoginSession.expires_at > datetime.now(timezone.utc),
+        )
+    )
+
+
 def get_current_user(
     db: DbSession,
     token: Annotated[str | None, Cookie(alias=SESSION_COOKIE)] = None,
 ) -> User:
-    user = None
-    if token:
-        user = db.scalar(
-            select(User)
-            .join(LoginSession, LoginSession.user_id == User.id)
-            .where(
-                LoginSession.token_hash == hash_token(token),
-                LoginSession.expires_at > datetime.now(timezone.utc),
-            )
-        )
+    user = user_for_login(db, token)
     if user is None:
         raise HTTPException(401, "Not logged in")
     return user

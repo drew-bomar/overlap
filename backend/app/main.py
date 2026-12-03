@@ -5,7 +5,7 @@ from fastapi import FastAPI
 from sqlalchemy import text
 
 from app.db import engine
-from app.routers import agent_kit, auth, ingest, invites, orgs, repos, tokens
+from app.routers import agent_kit, auth, board, ingest, invites, orgs, repos, tokens
 from app.sweeper import sweep_forever
 
 
@@ -25,6 +25,7 @@ app.include_router(tokens.router)
 app.include_router(repos.router)
 app.include_router(ingest.router)
 app.include_router(agent_kit.router)
+app.include_router(board.router)
 
 
 @app.get("/api/health")

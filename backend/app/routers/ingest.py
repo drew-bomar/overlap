@@ -6,6 +6,7 @@ from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
 from app.adapters import claude_code
+from app.board import publish_events, publish_sessions
 from app.deps import DbSession, TokenAuth
 from app.models import AgentSession, ApiToken, Repo, SessionEvent, Turn
 from app.remotes import normalize_remote
@@ -83,12 +84,13 @@ def close_open_turns(db: Session, session: AgentSession, now: datetime) -> None:
 
 def record_changed_files(
     db: Session, session: AgentSession, turn: Turn | None, files: list[str]
-) -> None:
+) -> list[int]:
     """Store files a Bash command changed as edit events, once per file per turn.
 
     `files` comes from the hook's before/after check, so these are edits made through
-    shell commands rather than the Edit tool.
+    shell commands rather than the Edit tool. Returns the ids of the new event rows.
     """
+    added = []
     for path in files:
         already = db.scalar(
             select(SessionEvent.id).where(
@@ -99,26 +101,30 @@ def record_changed_files(
             )
         )
         if already is None:
-            db.add(
-                SessionEvent(
-                    session_id=session.id,
-                    turn_id=turn.id if turn else None,
-                    event_type="tool_use",
-                    kind="edit",
-                    target=path[:500],
-                    branch=session.branch,
-                    base_commit=session.base_commit,
-                )
+            row = SessionEvent(
+                session_id=session.id,
+                turn_id=turn.id if turn else None,
+                event_type="tool_use",
+                kind="edit",
+                target=path[:500],
+                branch=session.branch,
+                base_commit=session.base_commit,
             )
+            db.add(row)
+            added.append(row)
+    db.flush()  # assigns ids to the new rows
+    return [row.id for row in added]
 
 
 def apply_event(
     db: Session, session: AgentSession, event: NormalizedEvent, git: GitContext
-) -> None:
+) -> list[int]:
     """Update the database for one normalized event: session status, turns, and tool events.
 
     Does not commit; the caller commits once everything for the request succeeded.
+    Returns the ids of any new tool event rows, so the caller can publish them.
     """
+    new_events: list[int] = []
     now = datetime.now(timezone.utc)
     session.last_event_at = now
     session.branch = git.branch or session.branch
@@ -141,7 +147,7 @@ def apply_event(
         case "tool_use":
             turn = current_turn(db, session, event.turn_external_id)
             # a retried hook resends the same tool_use_id; store it once
-            db.execute(
+            event_id = db.scalar(
                 insert(SessionEvent)
                 .values(
                     session_id=session.id,
@@ -154,8 +160,11 @@ def apply_event(
                     base_commit=session.base_commit,
                 )
                 .on_conflict_do_nothing()
+                .returning(SessionEvent.id)
             )
-            record_changed_files(db, session, turn, git.changed_files)
+            if event_id is not None:  # None = a retry we already stored
+                new_events.append(event_id)
+            new_events += record_changed_files(db, session, turn, git.changed_files)
             session.status = "active"
         case "stop":
             turn = current_turn(db, session, event.turn_external_id)
@@ -168,6 +177,7 @@ def apply_event(
             session.status = "ended"
         case "pre_tool":
             pass  # nothing stored; Phase 5 answers with warnings here
+    return new_events
 
 
 @router.post("", status_code=202)
@@ -190,6 +200,11 @@ def ingest(body: IngestRequest, token: TokenAuth, db: DbSession):
     session = get_or_create_session(
         db, token, repo, body.agent_kind, event.external_session_id
     )
-    apply_event(db, session, event, body.git)
+    new_events = apply_event(db, session, event, body.git)
     db.commit()
+    # tell dashboards only after the commit, so they never show unsaved data;
+    # pre_tool changes nothing on the board, so skip it (halves the traffic)
+    if event.event_type != "pre_tool":
+        publish_events(db, new_events)
+        publish_sessions(db, [session.id])
     return {"status": "stored"}

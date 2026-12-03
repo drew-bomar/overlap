@@ -4,6 +4,7 @@ from datetime import datetime, timedelta, timezone
 from sqlalchemy import update
 from sqlalchemy.orm import Session
 
+from app.board import publish_sessions
 from app.db import SessionLocal
 from app.models import AgentSession, Turn
 
@@ -15,7 +16,7 @@ SWEEP_EVERY_SECONDS = 300
 def sweep_inactive(db: Session, now: datetime | None = None) -> list[int]:
     """End sessions with no events for INACTIVE_AFTER and close their open turns.
 
-    Returns the ids of the sessions it ended (Phase 4 will publish these to dashboards).
+    Returns the ids of the sessions it ended.
     """
     now = now or datetime.now(timezone.utc)
     ended = db.scalars(
@@ -38,9 +39,11 @@ def sweep_inactive(db: Session, now: datetime | None = None) -> list[int]:
 
 
 def sweep_once() -> list[int]:
-    """Run one sweep with its own database session (used by the background loop)."""
+    """Run one sweep with its own database session and tell dashboards which sessions ended."""
     with SessionLocal() as db:
-        return sweep_inactive(db)
+        ended = sweep_inactive(db)
+        publish_sessions(db, ended)
+        return ended
 
 
 async def sweep_forever() -> None:
