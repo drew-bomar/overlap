@@ -108,14 +108,17 @@ Legend: **[D]** Drew types (full code given in chat with explanations) · **[C]*
 - [x] [D] `publish()` + WebSocket endpoint + seq resync (board snapshot endpoint, sweeper publishes ended sessions)
 - [x] [D] Team board (devs + turns panel, repository map from `git ls-files` sent at SessionStart), Sessions list, Turn replay; shadcn/ui + Motion + Sonner
 
-### Phase 5 — Analyst + warnings + MCP · Nov 30–Dec 2
+### Phase 5 — Analyst + flags · Dec 3–5
 - [ ] [D] Stage 1 SQL overlap + Stage 2 analyst (mock first, then live)
-- [ ] [C] Flag lifecycle (open → landed → closed), daily cap
+- [ ] [C] Flag lifecycle (open → landed → closed, manual dismiss), daily cap
+- [ ] [C] Flags UI + dashboard alerts (targeted + team-wide)
+
+#### Deferred from Phase 5 (Dec 3: cut for time; revisit after submission)
+Each needs agent-side changes; warnings also risk breaking "observe, never steer".
 - [ ] [D] In-session warnings (PreToolUse / UserPromptSubmit output)
 - [ ] [D] MCP server: `report_goal`, `check_overlap`
 - [ ] [C] `tasks` table + `turns.task_id`; nudges so agents call `report_goal` (tool description, SessionStart context, PreToolUse reminder when missing)
-- [ ] [C] Dashboard alerts (targeted + team-wide)
-- [ ] Stretch: line-level overlap: hook records edited line ranges (Edit tool old/new strings, `git diff -U0` hunks for Bash edits), never code
+- [ ] Line-level overlap: hook records edited line ranges (Edit tool old/new strings, `git diff -U0` hunks for Bash edits), never code
 
 ### Phase 6 — Chat + visualization (creative) · Dec 2–4
 - [ ] [D] Chat agent tool loop

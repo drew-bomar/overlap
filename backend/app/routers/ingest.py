@@ -9,6 +9,7 @@ from app.adapters import claude_code
 from app.board import publish_events, publish_sessions, update_repo_files
 from app.deps import DbSession, TokenAuth
 from app.models import AgentSession, ApiToken, Repo, SessionEvent, Turn
+from app.overlap import detect, publish_flags
 from app.realtime import publish
 from app.remotes import normalize_remote
 from app.schemas import GitContext, IngestRequest, NormalizedEvent
@@ -202,6 +203,8 @@ def ingest(body: IngestRequest, token: TokenAuth, db: DbSession):
         db, token, repo, body.agent_kind, event.external_session_id
     )
     new_events = apply_event(db, session, event, body.git)
+    # Stage 1 analyst: did these edits overlap another open session's work?
+    flags = detect(db, session, new_events)
     files_changed = body.repo_files is not None and update_repo_files(
         db, repo, body.repo_files
     )
@@ -211,6 +214,7 @@ def ingest(body: IngestRequest, token: TokenAuth, db: DbSession):
     if event.event_type != "pre_tool":
         publish_events(db, new_events)
         publish_sessions(db, [session.id])
+        publish_flags(db, flags)
     if files_changed:
         # small ping, not the list itself; dashboards refetch /repos/{id}/files
         publish(repo.org_id, "repo.files", {"repo_id": repo.id})

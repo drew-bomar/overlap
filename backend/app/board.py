@@ -11,6 +11,7 @@ from sqlalchemy.dialects.postgresql import distinct_on
 from sqlalchemy.orm import Session
 
 from app.models import AgentSession, Repo, SessionEvent, Turn, User
+from app.overlap import FlagOut
 from app.realtime import publish
 
 EDIT_KINDS = ("edit", "write")
@@ -76,6 +77,7 @@ class EventOut(BaseModel):
 class BoardOut(BaseModel):
     seq: int
     sessions: list[SessionCard]
+    flags: list[FlagOut]  # unclosed conflict flags
 
 
 class RepoFilesOut(BaseModel):

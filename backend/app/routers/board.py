@@ -22,6 +22,7 @@ from app.board import (
 )
 from app.deps import SESSION_COOKIE, DbSession, Member, user_for_login
 from app.models import AgentSession, Membership, Repo
+from app.overlap import FlagOut, open_flags
 from app.realtime import Connection, hub
 
 router = APIRouter(tags=["board"])
@@ -34,14 +35,24 @@ CLOSE_TOO_SLOW = 4408
 
 @router.get("/api/orgs/{org_id}/board", response_model=BoardOut)
 def get_board(org_id: int, member: Member, db: DbSession):
-    """Snapshot of the org's board: recent session cards plus the seq it is current as of.
+    """Snapshot of the org's board: recent session cards, open flags, and the seq it is current as of.
 
     seq is read before the query, so the snapshot may already include changes from
     messages numbered after it. Messages replace whole cards, so the browser applying
     those again is harmless.
     """
     seq = hub.current_seq(org_id)
-    return BoardOut(seq=seq, sessions=build_cards(db, board_sessions(db, org_id)))
+    return BoardOut(
+        seq=seq,
+        sessions=build_cards(db, board_sessions(db, org_id)),
+        flags=open_flags(db, org_id),
+    )
+
+
+@router.get("/api/orgs/{org_id}/flags", response_model=list[FlagOut])
+def list_flags(org_id: int, member: Member, db: DbSession, repo_id: int | None = None):
+    """Unclosed conflict flags for the Flags page, newest activity first."""
+    return open_flags(db, org_id, repo_id)
 
 
 @router.get("/api/orgs/{org_id}/sessions", response_model=list[SessionCard])

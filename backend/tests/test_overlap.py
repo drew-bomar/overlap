@@ -1,0 +1,128 @@
+import pytest
+
+from app.models import ConflictFlag
+from app.overlap import severity_for
+from app.realtime import hub
+from tests.test_ingest import GIT, db_rows, edit, send, setup_org
+from tests.test_orgs import second_user
+
+
+@pytest.fixture(autouse=True)
+def fresh_counters():
+    hub._seq.clear()
+
+
+def join_bob(client):
+    """Bob joins alice's org and gets his own hook token. Returns (bob client, headers)."""
+    bob = second_user(client)
+    code = client.post("/api/orgs/1/invites").json()["code"]
+    bob.post(f"/api/invites/{code}/accept")
+    token = bob.post("/api/orgs/1/tokens").json()["token"]
+    return bob, {"Authorization": f"Bearer {token}"}
+
+
+def start(client, headers, prompt, branch="feat/refunds", prompt_id="p1"):
+    """Open a session and its first turn on a branch."""
+    git = dict(GIT, branch=branch)
+    send(client, headers, "SessionStart", git=git)
+    send(
+        client, headers, "UserPromptSubmit", git=git, prompt_id=prompt_id, prompt=prompt
+    )
+    return git
+
+
+def edit_file(client, headers, git, path, tool_use_id, prompt_id="p1"):
+    send(client, headers, "PostToolUse", git=git, **edit(path, tool_use_id, prompt_id))
+
+
+def test_two_sessions_editing_one_file_get_a_flag(client, engine):
+    alice = setup_org(client)
+    bob_client, bob = join_bob(client)
+    a_git = start(client, alice, "Add refunds", branch="feat/refunds")
+    b_git = start(bob_client, bob, "Add discounts", branch="feat/discounts")
+    edit_file(client, alice, a_git, "shop/billing.py", "a1")
+    assert db_rows(engine, ConflictFlag) == []  # alone on the file so far
+    edit_file(bob_client, bob, b_git, "shop/billing.py", "b1")
+
+    (flag,) = db_rows(engine, ConflictFlag)
+    assert flag.files == ["shop/billing.py"]
+    assert flag.severity == "medium"  # one code file, different branches
+    assert flag.status == "open"
+    assert "alice" in flag.explanation and '"Add discounts"' in flag.explanation
+
+    board = client.get("/api/orgs/1/board").json()
+    (out,) = board["flags"]
+    assert [s["user_name"] for s in out["sides"]] == ["alice", "bob"]
+    assert [s["goal"] for s in out["sides"]] == ["Add refunds", "Add discounts"]
+    assert client.get("/api/orgs/1/flags").json()[0]["id"] == out["id"]
+
+
+def test_more_shared_files_update_the_same_flag(client, engine):
+    alice = setup_org(client)
+    bob_client, bob = join_bob(client)
+    a_git = start(client, alice, "A")
+    b_git = start(bob_client, bob, "B", branch="feat/other")
+    for i, path in enumerate(["a.py", "b.py", "c.py"]):
+        edit_file(client, alice, a_git, path, f"a{i}")
+        edit_file(bob_client, bob, b_git, path, f"b{i}")
+    (flag,) = db_rows(engine, ConflictFlag)  # one flag per pair, not per file
+    assert flag.files == ["a.py", "b.py", "c.py"]
+    assert flag.severity == "high"
+
+
+def test_flag_messages_are_published(client):
+    alice = setup_org(client)
+    bob_client, bob = join_bob(client)
+    a_git = start(client, alice, "A")
+    b_git = start(bob_client, bob, "B")
+    edit_file(client, alice, a_git, "x.py", "a1")
+    with client.websocket_connect("/ws?org_id=1") as ws:
+        edit_file(bob_client, bob, b_git, "x.py", "b1")
+        types = [ws.receive_json()["type"] for _ in range(3)]
+        assert types == ["event.created", "session.updated", "flag.created"]
+        edit_file(bob_client, bob, b_git, "x.py", "b2")  # same file again: no news
+        edit_file(client, alice, a_git, "y.py", "a2")
+        edit_file(bob_client, bob, b_git, "y.py", "b3")
+        types = [ws.receive_json()["type"] for _ in range(7)]
+        assert types.count("flag.updated") == 1
+
+
+def test_ended_sessions_do_not_flag(client, engine):
+    alice = setup_org(client)
+    bob_client, bob = join_bob(client)
+    a_git = start(client, alice, "A")
+    edit_file(client, alice, a_git, "x.py", "a1")
+    send(client, alice, "SessionEnd", git=a_git)
+    b_git = start(bob_client, bob, "B")
+    edit_file(bob_client, bob, b_git, "x.py", "b1")
+    assert db_rows(engine, ConflictFlag) == []
+
+
+def test_reads_do_not_flag(client, engine):
+    alice = setup_org(client)
+    bob_client, bob = join_bob(client)
+    a_git = start(client, alice, "A")
+    b_git = start(bob_client, bob, "B")
+    edit_file(client, alice, a_git, "x.py", "a1")
+    read = dict(edit("x.py", "b1"), tool_name="Read")
+    send(bob_client, bob, "PostToolUse", git=b_git, **read)
+    assert db_rows(engine, ConflictFlag) == []
+
+
+def test_flags_are_members_only(client):
+    setup_org(client)
+    assert second_user(client).get("/api/orgs/1/flags").status_code == 404
+
+
+@pytest.mark.parametrize(
+    ("files", "same_branch", "expected"),
+    [
+        (["README.md", "docs/setup.md"], False, "low"),
+        (["shop/billing.py"], False, "medium"),
+        (["shop/billing.py"], True, "high"),
+        (["a.py", "b.py", "c.py"], False, "high"),
+        (["a.py", "b.py", "notes.txt"], False, "medium"),
+    ],
+)
+def test_severity_rules(files, same_branch, expected):
+    assert severity_for(files, same_branch) == expected
