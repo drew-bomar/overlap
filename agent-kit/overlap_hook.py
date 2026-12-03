@@ -18,6 +18,7 @@ CONFIG_PATH = os.path.expanduser("~/.config/overlap/config.json")
 PENDING_DIR = os.path.expanduser("~/.config/overlap/pending")
 SAFE_ID = re.compile(r"^[A-Za-z0-9_-]{1,100}$")  # tool_use_id becomes a filename
 MAX_CHANGED = 50
+MAX_REPO_FILES = 5000  # the server's limit too; huge repos send their first 5000 paths
 STALE_PENDING = 3600  # seconds; leftovers from interrupted commands
 POST_TIMEOUT = 1.5  # seconds; SessionEnd hooks only get ~1.5s total
 GIT_TIMEOUT = 0.5
@@ -71,6 +72,14 @@ def git_context(cwd):
         "base_commit": commit,
         "root": root,
     }
+
+
+def repo_files(root):
+    """The repo's tracked file paths for Overlap's repository map: names only, never contents."""
+    if not root:
+        return []
+    # quotePath=false: print non-ASCII names as-is instead of escaped
+    return git(root, "-c", "core.quotePath=false", "ls-files")[:MAX_REPO_FILES]
 
 
 def mark_bash_start(tool_use_id):
@@ -180,13 +189,11 @@ def main():
     cwd = payload.get("cwd") or os.getcwd()
     context = git_context(cwd)
     track_bash(payload, context)
+    body = {"agent_kind": "claude_code", "git": context, "payload": trim(payload)}
     if payload.get("hook_event_name") == "SessionStart":
         clear_stale_pending()
-    send(
-        url,
-        token,
-        {"agent_kind": "claude_code", "git": context, "payload": trim(payload)},
-    )
+        body["repo_files"] = repo_files(context["root"])
+    send(url, token, body)
 
 
 if __name__ == "__main__":

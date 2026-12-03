@@ -78,3 +78,9 @@ def test_failed_bash_still_reports_changes(repo):
     )  # edited, then the tests in the command failed
     hook.track_bash(bash("PostToolUseFailure"), context)
     assert context["changed_files"] == ["a.py"]
+
+
+def test_repo_files_lists_tracked_paths_only(repo):
+    (repo / "untracked.py").write_text("x = 1\n")
+    assert hook.repo_files(str(repo)) == ["a.py", "old.py"]
+    assert hook.repo_files(None) == []

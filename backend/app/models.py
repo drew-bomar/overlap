@@ -103,6 +103,9 @@ class Repo(Base):
         ForeignKey("organizations.id", ondelete="CASCADE")
     )
     remote: Mapped[str] = mapped_column(String(255))
+    # repo-relative paths from `git ls-files` (paths only, never contents), for the map
+    files: Mapped[list[str] | None] = mapped_column(JSONB)
+    files_updated_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
 
 class AgentSession(Base):

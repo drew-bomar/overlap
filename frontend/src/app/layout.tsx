@@ -1,8 +1,12 @@
 import type { Metadata } from "next";
 import { Geist, Geist_Mono } from "next/font/google";
+import { Suspense } from "react";
+
 import "./globals.css";
 
 import NavBar from "@/components/NavBar";
+import { Toaster } from "@/components/ui/sonner";
+import { TooltipProvider } from "@/components/ui/tooltip";
 
 const geistSans = Geist({
   variable: "--font-geist-sans",
@@ -26,8 +30,13 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
       className={`${geistSans.variable} ${geistMono.variable} h-full antialiased`}
     >
       <body className="min-h-full flex flex-col">
-        <NavBar />
-        {children}
+        <TooltipProvider delayDuration={200}>
+          <Suspense fallback={null}>
+            <NavBar />
+          </Suspense>
+          {children}
+          <Toaster theme="light" position="bottom-right" />
+        </TooltipProvider>
       </body>
     </html>
   );

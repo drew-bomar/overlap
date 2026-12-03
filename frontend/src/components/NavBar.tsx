@@ -1,13 +1,14 @@
 "use client";
 
 import Link from "next/link";
-import { useRouter } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 
 import { api, type User } from "@/lib/api";
 
 export default function NavBar() {
   const router = useRouter();
+  const pathname = usePathname();
   const [user, setUser] = useState<User | null>(null);
 
   useEffect(() => {
@@ -21,6 +22,9 @@ export default function NavBar() {
     setUser(null);
     router.push("/login");
   }
+
+  // org pages have their own header (OrgHeader) with repo picker and tabs
+  if (pathname.startsWith("/orgs/")) return null;
 
   return (
     <header className="flex items-center justify-between border-b px-6 py-3">

@@ -1,6 +1,6 @@
-from typing import Any, Literal
+from typing import Annotated, Any, Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, StringConstraints
 
 # what is happening in agent-neutral words, every adapter must produce one of these
 EventType = Literal[
@@ -8,6 +8,8 @@ EventType = Literal[
 ]
 # which kind of tool, for the tool events only
 Kind = Literal["read", "edit", "write", "bash", "push", "search", "other"]
+MAX_REPO_FILES = 5000
+RepoPath = Annotated[str, StringConstraints(max_length=500)]
 
 
 class GitContext(BaseModel):
@@ -27,6 +29,8 @@ class IngestRequest(BaseModel):
     agent_kind: str = Field(max_length=30)
     git: GitContext
     payload: dict[str, Any]
+    # the repo's tracked file paths (`git ls-files`), sent with SessionStart for the map
+    repo_files: list[RepoPath] | None = Field(None, max_length=MAX_REPO_FILES)
 
 
 class NormalizedEvent(BaseModel):

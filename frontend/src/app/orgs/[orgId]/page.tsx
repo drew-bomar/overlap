@@ -1,11 +1,5 @@
-import { Suspense } from "react";
+import TeamBoard from "@/components/board/TeamBoard";
 
-import OrgSettings from "./OrgSettings";
-
-export default function OrgPage() {
-  return (
-    <Suspense fallback={<p className="p-6">Loading...</p>}>
-      <OrgSettings />
-    </Suspense>
-  );
+export default function TeamBoardPage() {
+  return <TeamBoard />;
 }

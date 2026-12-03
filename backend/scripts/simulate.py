@@ -29,6 +29,40 @@ ORG_NAME = "Sim Team"
 PASSWORD = "simulate123"
 DEVS = ["alice", "bob", "carol", "dave", "erin"]
 
+# what `git ls-files` would print in the fake devs' clones, for the repository map
+REPO_FILES = [
+    ".github/workflows/ci.yml",
+    ".gitignore",
+    "README.md",
+    "pyproject.toml",
+    "api/__init__.py",
+    "api/routes.py",
+    "api/client.py",
+    "api/webhooks.py",
+    "docs/architecture.md",
+    "docs/billing.md",
+    "docs/refunds.md",
+    "infra/Dockerfile",
+    "infra/compose.yml",
+    "infra/terraform/main.tf",
+    "infra/terraform/variables.tf",
+    "shop/__init__.py",
+    "shop/billing.py",
+    "shop/cart.py",
+    "shop/catalog.py",
+    "shop/refunds.py",
+    "shop/users.py",
+    "shop/payments/__init__.py",
+    "shop/payments/gateway.py",
+    "shop/payments/retry.py",
+    "shop/payments/invoices.py",
+    "tests/__init__.py",
+    "tests/test_shop.py",
+    "tests/test_refunds.py",
+    "tests/test_payments.py",
+    "tests/fixtures/orders.json",
+]
+
 # goal, branch, files read, files edited, test command; billing/cart overlap on purpose
 SCENARIOS = [
     (
@@ -42,7 +76,7 @@ SCENARIOS = [
         "Support refunds for past charges",
         "feat/refunds",
         ["shop/billing.py", "shop/users.py"],
-        ["shop/billing.py", "shop/refunds.py"],
+        ["shop/billing.py", "shop/refunds.py", "tests/test_refunds.py"],
         "python3 -m unittest tests.test_refunds",
     ),
     (
@@ -65,6 +99,17 @@ SCENARIOS = [
         ["shop/cart.py"],
         ["shop/catalog.py", "README.md"],
         "python3 -m unittest",
+    ),
+    (
+        "Retry failed invoice payments",
+        "feat/invoice-retries",
+        ["shop/payments/gateway.py", "docs/billing.md"],
+        [
+            "shop/payments/retry.py",
+            "shop/payments/invoices.py",
+            "tests/test_payments.py",
+        ],
+        "python3 -m pytest tests/test_payments.py",
     ),
 ]
 
@@ -164,6 +209,8 @@ class FakeAgent:
             **fields,
         )
         body = {"agent_kind": "claude_code", "git": self.git, "payload": payload}
+        if hook == "SessionStart":
+            body["repo_files"] = REPO_FILES  # the real hook runs `git ls-files`
         self.client.call("POST", "/api/ingest", body, token=self.token)
 
     def tool(self, prompt_id, name, tool_input, changed_files=None):

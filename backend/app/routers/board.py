@@ -2,12 +2,26 @@ import asyncio
 from typing import Annotated
 
 import anyio
-from fastapi import APIRouter, Cookie, WebSocket, WebSocketDisconnect
+from fastapi import (
+    APIRouter,
+    Cookie,
+    HTTPException,
+    Query,
+    WebSocket,
+    WebSocketDisconnect,
+)
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.board import BoardOut, board_sessions, build_cards
+from app.board import (
+    BoardOut,
+    RepoFilesOut,
+    SessionCard,
+    board_sessions,
+    build_cards,
+)
 from app.deps import SESSION_COOKIE, DbSession, Member, user_for_login
-from app.models import Membership
+from app.models import AgentSession, Membership, Repo
 from app.realtime import Connection, hub
 
 router = APIRouter(tags=["board"])
@@ -28,6 +42,43 @@ def get_board(org_id: int, member: Member, db: DbSession):
     """
     seq = hub.current_seq(org_id)
     return BoardOut(seq=seq, sessions=build_cards(db, board_sessions(db, org_id)))
+
+
+@router.get("/api/orgs/{org_id}/sessions", response_model=list[SessionCard])
+def list_sessions(
+    org_id: int,
+    member: Member,
+    db: DbSession,
+    repo_id: int | None = None,
+    limit: Annotated[int, Query(ge=1, le=200)] = 50,
+):
+    """Session history for the Sessions page: every session of any age, newest first."""
+    sessions = board_sessions(db, org_id, recent=None, repo_id=repo_id, limit=limit)
+    return build_cards(db, sessions)
+
+
+@router.get("/api/orgs/{org_id}/sessions/{session_id}", response_model=SessionCard)
+def get_session(org_id: int, session_id: int, member: Member, db: DbSession):
+    """One session's card with every turn (not just the recent few), for turn replay."""
+    session = db.scalar(
+        select(AgentSession)
+        .join(Repo, Repo.id == AgentSession.repo_id)
+        .where(AgentSession.id == session_id, Repo.org_id == org_id)
+    )
+    if session is None:
+        raise HTTPException(404, "Session not found")
+    return build_cards(db, [session], turn_limit=None)[0]
+
+
+@router.get("/api/orgs/{org_id}/repos/{repo_id}/files", response_model=RepoFilesOut)
+def get_repo_files(org_id: int, repo_id: int, member: Member, db: DbSession):
+    """The repo's tracked file paths for the repository map (sent by the hook at SessionStart)."""
+    repo = db.get(Repo, repo_id)
+    if repo is None or repo.org_id != org_id:
+        raise HTTPException(404, "Repo not found")
+    return RepoFilesOut(
+        repo_id=repo.id, files=repo.files or [], updated_at=repo.files_updated_at
+    )
 
 
 def check_socket_access(db: Session, org_id: int, token: str | None) -> int | None:

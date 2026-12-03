@@ -106,7 +106,7 @@ Legend: **[D]** Drew types (full code given in chat with explanations) · **[C]*
 
 ### Phase 4 — Real-time dashboard (baseline) · Nov 28–30
 - [x] [D] `publish()` + WebSocket endpoint + seq resync (board snapshot endpoint, sweeper publishes ended sessions)
-- [ ] [D] First dashboard component (sessions grouped by dev + branch, files touched) — rubric baseline; replaced/augmented by visualization in Phase 6
+- [x] [D] Team board (devs + turns panel, repository map from `git ls-files` sent at SessionStart), Sessions list, Turn replay; shadcn/ui + Motion + Sonner
 
 ### Phase 5 — Analyst + warnings + MCP · Nov 30–Dec 2
 - [ ] [D] Stage 1 SQL overlap + Stage 2 analyst (mock first, then live)
