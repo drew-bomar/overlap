@@ -9,7 +9,7 @@ import {
   Play,
 } from "lucide-react";
 import Link from "next/link";
-import { useParams } from "next/navigation";
+import { useParams, useSearchParams } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
 
 import {
@@ -40,7 +40,11 @@ export default function TurnReplay() {
   const { orgId, sessions, colorFor } = useBoard();
   const [detail, setDetail] = useState<SessionCard | null>(null);
   const [missing, setMissing] = useState(false);
-  const [picked, setPicked] = useState<number | null>(null); // turn id; null = latest
+  const search = useSearchParams();
+  // turn id; null = latest. ?turn= (from a flag) opens that turn first
+  const [picked, setPicked] = useState<number | null>(
+    Number(search.get("turn")) || null,
+  );
   const now = useNow();
 
   // refetch whenever the live board reports activity in this session
@@ -299,14 +303,17 @@ function Timeline({
               className="relative z-10 flex flex-col items-center gap-1.5 px-2 pt-1"
               aria-current={i === index}
             >
-              <span
-                className={cn(
-                  "rounded-full border-2 border-card transition-all",
-                  i === index
-                    ? "size-4 bg-indigo-600 ring-4 ring-indigo-100"
-                    : "size-3 bg-neutral-400 hover:bg-neutral-600",
-                )}
-              />
+              {/* fixed-height slot so the bigger selected dot doesn't shift its label */}
+              <span className="flex h-4 items-center">
+                <span
+                  className={cn(
+                    "rounded-full border-2 border-card transition-all",
+                    i === index
+                      ? "size-4 bg-indigo-600 ring-4 ring-indigo-100"
+                      : "size-3 bg-neutral-400 hover:bg-neutral-600",
+                  )}
+                />
+              </span>
               <span className="text-sm font-semibold">T{i + 1}</span>
               <span
                 className={cn(

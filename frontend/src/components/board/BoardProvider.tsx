@@ -1,6 +1,6 @@
 "use client";
 
-import { useParams } from "next/navigation";
+import { useParams, useRouter } from "next/navigation";
 import {
   createContext,
   useCallback,
@@ -24,6 +24,8 @@ import {
   type BoardMessage,
   type BoardSnapshot,
   type EventInfo,
+  type FlagInfo,
+  involves,
   type RepoFiles,
   type SessionCard,
 } from "@/lib/board";
@@ -51,6 +53,7 @@ type BoardContextValue = {
   setRepoId: (id: number) => void;
   sessions: SessionCard[]; // the live board (open + recently ended), newest first
   events: EventInfo[]; // recent tool events, newest first
+  flags: FlagInfo[]; // unclosed conflict flags, newest activity first
   status: LiveStatus;
   colorFor: (userId: number) => string;
   filesVersion: Record<number, number>; // bumps when a repo's file list changes
@@ -86,6 +89,9 @@ export function BoardProvider({ children }: { children: React.ReactNode }) {
   const [repoId, setRepoIdState] = useState<number | null>(null);
   const [sessions, setSessions] = useState<Map<number, SessionCard>>(new Map());
   const [events, setEvents] = useState<EventInfo[]>([]);
+  const [flags, setFlags] = useState<Map<number, FlagInfo>>(new Map());
+  const router = useRouter();
+  const meRef = useRef<User | null>(null); // the socket handler reads who "me" is
   const [status, setStatus] = useState<LiveStatus>("connecting");
   const [filesVersion, setFilesVersion] = useState<Record<number, number>>({});
   const [error, setError] = useState("");
@@ -113,6 +119,7 @@ export function BoardProvider({ children }: { children: React.ReactNode }) {
         setOrg(found);
         setRepos(repoList);
         setMe(user);
+        meRef.current = user;
         let saved: number | null = null;
         try {
           saved = Number(localStorage.getItem(`overlap:repo:${orgId}`)) || null;
@@ -158,6 +165,41 @@ export function BoardProvider({ children }: { children: React.ReactNode }) {
       } else if (message.type === "repo.files") {
         const id = message.data.repo_id;
         setFilesVersion((prev) => ({ ...prev, [id]: (prev[id] ?? 0) + 1 }));
+      } else {
+        const flag = message.data;
+        if (message.type === "flag.created") alertFlag(flag);
+        setFlags((prev) => {
+          const next = new Map(prev);
+          if (flag.status === "closed") next.delete(flag.id);
+          else next.set(flag.id, flag);
+          return next;
+        });
+      }
+    }
+
+    // a targeted warning if I'm one of the two sides, a quieter team-wide note otherwise
+    function alertFlag(flag: FlagInfo) {
+      const me = meRef.current;
+      const [a, b] = flag.sides;
+      const file =
+        flag.files[0] +
+        (flag.files.length > 1 ? ` +${flag.files.length - 1}` : "");
+      const action = {
+        label: "View",
+        onClick: () => router.push(`/orgs/${orgId}/flags?flag=${flag.id}`),
+      };
+      if (me && involves(flag, me.id)) {
+        const other = a.user_id === me.id ? b : a;
+        toast.warning(`Your work overlaps with ${other.user_name}`, {
+          description: `${file} · ${flag.severity} severity`,
+          action,
+          duration: 10000,
+        });
+      } else {
+        toast(`Overlap: ${a.user_name} & ${b.user_name}`, {
+          description: file,
+          action,
+        });
       }
     }
 
@@ -177,6 +219,7 @@ export function BoardProvider({ children }: { children: React.ReactNode }) {
         const snap = await api<BoardSnapshot>(`/orgs/${orgId}/board`);
         if (stopped) return;
         setSessions(new Map(snap.sessions.map((s) => [s.id, s])));
+        setFlags(new Map(snap.flags.map((f) => [f.id, f])));
         snap.sessions.forEach((s) => knownSessions.current.add(s.id));
         lastSeq = snap.seq;
         synced = true;
@@ -229,7 +272,15 @@ export function BoardProvider({ children }: { children: React.ReactNode }) {
       clearTimeout(retryTimer);
       ws?.close();
     };
-  }, [orgId, fail]);
+  }, [orgId, fail, router]);
+
+  const sortedFlags = useMemo(
+    () =>
+      [...flags.values()].sort((a, b) =>
+        b.updated_at.localeCompare(a.updated_at),
+      ),
+    [flags],
+  );
 
   const sorted = useMemo(
     () =>
@@ -258,6 +309,7 @@ export function BoardProvider({ children }: { children: React.ReactNode }) {
       setRepoId,
       sessions: sorted,
       events,
+      flags: sortedFlags,
       status,
       colorFor,
       filesVersion,
@@ -272,6 +324,7 @@ export function BoardProvider({ children }: { children: React.ReactNode }) {
       setRepoId,
       sorted,
       events,
+      sortedFlags,
       status,
       colorFor,
       filesVersion,

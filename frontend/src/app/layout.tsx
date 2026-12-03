@@ -35,7 +35,7 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
             <NavBar />
           </Suspense>
           {children}
-          <Toaster theme="light" position="bottom-right" />
+          <Toaster theme="light" position="bottom-right" visibleToasts={3} />
         </TooltipProvider>
       </body>
     </html>

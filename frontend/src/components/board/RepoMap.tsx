@@ -8,6 +8,7 @@ import {
   FolderOpen,
   TriangleAlert,
 } from "lucide-react";
+import Link from "next/link";
 import { useState } from "react";
 
 import { overlapping, tint, type FileMark } from "@/components/board/marks";
@@ -16,7 +17,9 @@ import {
   TooltipContent,
   TooltipTrigger,
 } from "@/components/ui/tooltip";
-import { ACTIVITY_LABEL } from "@/lib/board";
+import { useBoard } from "@/components/board/BoardProvider";
+import { SEVERITY_STYLE } from "@/components/board/SeverityBadge";
+import { ACTIVITY_LABEL, SEVERITY_RANK, type FlagInfo } from "@/lib/board";
 import { filesUnder, type TreeNode } from "@/lib/tree";
 import { cn } from "@/lib/utils";
 
@@ -263,6 +266,15 @@ function FileRow({
   const live = mark?.presence.find((p) => p.live);
   const prior = !!mark?.prior && !live;
   const overlap = overlapping(mark);
+  const { orgId, repoId, flags } = useBoard();
+  const fileFlags = flags.filter(
+    (f) => f.repo_id === repoId && f.files.includes(node.path),
+  );
+  const worst = fileFlags.reduce<FlagInfo | null>(
+    (top, f) =>
+      !top || SEVERITY_RANK[f.severity] > SEVERITY_RANK[top.severity] ? f : top,
+    null,
+  );
 
   return (
     <li
@@ -291,18 +303,40 @@ function FileRow({
       >
         {node.name}
       </span>
-      {overlap && (
+      {worst ? (
+        // a real flag: the icon takes its severity color and opens the flag
         <Tooltip>
           <TooltipTrigger asChild>
-            <TriangleAlert className="size-3.5 shrink-0 text-amber-500" />
+            <Link
+              href={`/orgs/${orgId}/flags?flag=${worst.id}`}
+              className="shrink-0 rounded p-0.5 hover:bg-background"
+              aria-label="Open conflict flag"
+            >
+              <TriangleAlert
+                className={cn("size-3.5", SEVERITY_STYLE[worst.severity].icon)}
+              />
+            </Link>
           </TooltipTrigger>
           <TooltipContent>
-            Possible overlap:{" "}
-            {[...new Set(mark!.presence.map((p) => p.session.user_name))].join(
-              ", ",
-            )}
+            {SEVERITY_STYLE[worst.severity].label} overlap:{" "}
+            {worst.sides.map((s) => s.user_name).join(" & ")}
+            {fileFlags.length > 1 && ` (+${fileFlags.length - 1} more)`}
           </TooltipContent>
         </Tooltip>
+      ) : (
+        overlap && (
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <TriangleAlert className="size-3.5 shrink-0 text-amber-500" />
+            </TooltipTrigger>
+            <TooltipContent>
+              Possible overlap:{" "}
+              {[
+                ...new Set(mark!.presence.map((p) => p.session.user_name)),
+              ].join(", ")}
+            </TooltipContent>
+          </Tooltip>
+        )
       )}
       {mark && (
         <span className="flex shrink-0 items-center gap-1">

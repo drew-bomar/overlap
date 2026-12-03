@@ -1,14 +1,22 @@
 "use client";
 
-import { ChevronDown, File, GitBranch, History } from "lucide-react";
+import {
+  ChevronDown,
+  File,
+  GitBranch,
+  History,
+  TriangleAlert,
+} from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import Link from "next/link";
 
 import ActivityPill from "@/components/board/ActivityPill";
 import { useBoard, useNow } from "@/components/board/BoardProvider";
+import { SEVERITY_STYLE } from "@/components/board/SeverityBadge";
 import {
   ACTIVITY_LABEL,
   goalOf,
+  involves,
   isLiveTurn,
   timeAgo,
   type SessionCard,
@@ -80,7 +88,11 @@ function DevCard({
   selection: Selection;
   onSelect: (selection: Selection) => void;
 }) {
-  const { orgId, colorFor } = useBoard();
+  const { orgId, repoId, flags, colorFor } = useBoard();
+  const myFlags = flags.filter(
+    (f) => f.repo_id === repoId && involves(f, group.userId),
+  );
+  const worst = myFlags.find((f) => f.severity === "high") ?? myFlags[0];
   const color = colorFor(group.userId);
   // the session to summarize: the newest open one, else the newest overall
   const lead =
@@ -137,6 +149,18 @@ function DevCard({
             </span>
           </span>
         </button>
+        {worst && (
+          <Link
+            href={`/orgs/${orgId}/flags?flag=${worst.id}`}
+            className="mt-0.5 inline-flex h-6 items-center gap-1 rounded-md px-1.5 text-xs font-medium hover:bg-muted"
+            title={`${myFlags.length} open ${myFlags.length === 1 ? "flag" : "flags"}`}
+          >
+            <TriangleAlert
+              className={cn("size-3.5", SEVERITY_STYLE[worst.severity].icon)}
+            />
+            <span className="tabular-nums">{myFlags.length}</span>
+          </Link>
+        )}
         <ActivityPill activity={lead.activity} className="mt-0.5" />
         <button
           type="button"

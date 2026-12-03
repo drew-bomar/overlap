@@ -48,13 +48,51 @@ export type EventInfo = {
   created_at: string;
 };
 
+export type Severity = "low" | "medium" | "high";
+
+export type FlagSide = {
+  session_id: number;
+  user_id: number;
+  user_name: string;
+  branch: string | null;
+  turn_id: number;
+  goal: string | null;
+};
+
+export type FlagInfo = {
+  id: number;
+  repo_id: number;
+  severity: Severity;
+  status: "open" | "landed" | "closed";
+  files: string[];
+  explanation: string;
+  sides: [FlagSide, FlagSide];
+  created_at: string;
+  updated_at: string;
+};
+
 export type BoardMessage = { seq: number; org_id: number } & (
   | { type: "session.updated"; data: SessionCard }
   | { type: "event.created"; data: EventInfo }
   | { type: "repo.files"; data: { repo_id: number } }
+  | { type: "flag.created" | "flag.updated"; data: FlagInfo }
 );
 
-export type BoardSnapshot = { seq: number; sessions: SessionCard[] };
+export type BoardSnapshot = {
+  seq: number;
+  sessions: SessionCard[];
+  flags: FlagInfo[];
+};
+
+export const SEVERITY_RANK: Record<Severity, number> = {
+  low: 0,
+  medium: 1,
+  high: 2,
+};
+
+export function involves(flag: FlagInfo, userId: number | undefined): boolean {
+  return flag.sides.some((s) => s.user_id === userId);
+}
 export type RepoFiles = {
   repo_id: number;
   files: string[];

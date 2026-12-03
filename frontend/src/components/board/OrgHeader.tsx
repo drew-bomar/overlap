@@ -15,7 +15,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { api } from "@/lib/api";
-import { repoName } from "@/lib/board";
+import { involves, repoName } from "@/lib/board";
 import { cn } from "@/lib/utils";
 
 export function Logo({ className }: { className?: string }) {
@@ -40,7 +40,7 @@ const STATUS_STYLE = {
 export default function OrgHeader() {
   const pathname = usePathname();
   const router = useRouter();
-  const { orgId, org, me, repos, repoId, setRepoId, sessions, status } =
+  const { orgId, org, me, repos, repoId, setRepoId, sessions, flags, status } =
     useBoard();
   const base = `/orgs/${orgId}`;
   const repo = repos.find((r) => r.id === repoId);
@@ -48,12 +48,28 @@ export default function OrgHeader() {
     sessions.filter((s) => s.status !== "ended").map((s) => s.user_id),
   ).size;
 
-  const tabs = [
+  const repoFlags = flags.filter((f) => f.repo_id === repoId);
+  const tabs: {
+    href: string;
+    label: string;
+    active: boolean;
+    count?: number;
+    urgent?: boolean;
+  }[] = [
     { href: base, label: "Team board", active: pathname === base },
     {
       href: `${base}/sessions`,
       label: "Sessions",
       active: pathname.startsWith(`${base}/sessions`),
+    },
+    {
+      href: `${base}/flags`,
+      label: "Flags",
+      active: pathname.startsWith(`${base}/flags`),
+      count: repoFlags.length,
+      urgent: repoFlags.some(
+        (f) => f.severity === "high" || involves(f, me?.id),
+      ),
     },
     {
       href: `${base}/settings`,
@@ -124,6 +140,18 @@ export default function OrgHeader() {
               )}
             >
               {tab.label}
+              {!!tab.count && (
+                <span
+                  className={cn(
+                    "ml-1.5 rounded-full px-1.5 text-xs font-medium tabular-nums",
+                    tab.urgent
+                      ? "bg-red-100 text-red-700"
+                      : "bg-muted text-muted-foreground",
+                  )}
+                >
+                  {tab.count}
+                </span>
+              )}
             </Link>
           ))}
         </nav>
@@ -196,6 +224,18 @@ export default function OrgHeader() {
             )}
           >
             {tab.label}
+            {!!tab.count && (
+              <span
+                className={cn(
+                  "ml-1.5 rounded-full px-1.5 text-xs font-medium tabular-nums",
+                  tab.urgent
+                    ? "bg-red-100 text-red-700"
+                    : "bg-muted text-muted-foreground",
+                )}
+              >
+                {tab.count}
+              </span>
+            )}
           </Link>
         ))}
       </nav>
