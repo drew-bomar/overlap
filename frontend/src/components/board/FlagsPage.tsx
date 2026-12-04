@@ -7,19 +7,25 @@ import {
   GitBranch,
   History,
   Sparkles,
+  Upload,
+  X,
 } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useMemo, useState } from "react";
+import { toast } from "sonner";
 
 import ActivityPill from "@/components/board/ActivityPill";
 import { useBoard, useNow } from "@/components/board/BoardProvider";
+import { Button } from "@/components/ui/button";
+import { api } from "@/lib/api";
 import SeverityBadge, {
   SEVERITY_STYLE,
 } from "@/components/board/SeverityBadge";
 import {
   involves,
+  landedSides,
   repoName,
   SEVERITY_RANK,
   timeAgo,
@@ -223,6 +229,11 @@ function FlagRow({
           </span>
           · {flag.files.length} {flag.files.length === 1 ? "file" : "files"} ·{" "}
           {timeAgo(flag.updated_at, now)}
+          {flag.status === "landed" && (
+            <span className="ml-auto rounded bg-indigo-50 px-1.5 py-0.5 text-[11px] font-medium text-indigo-700">
+              Landed
+            </span>
+          )}
         </span>
       </span>
     </button>
@@ -230,7 +241,22 @@ function FlagRow({
 }
 
 function FlagDetail({ flag, now }: { flag: FlagInfo; now: number }) {
+  const { orgId } = useBoard();
   const [a, b] = flag.sides;
+  const landed = landedSides(flag);
+  const [dismissing, setDismissing] = useState(false);
+
+  // the server publishes flag.updated (closed), which removes it from every board
+  async function dismissFlag() {
+    setDismissing(true);
+    try {
+      await api(`/orgs/${orgId}/flags/${flag.id}/dismiss`, { method: "POST" });
+      toast.success("Flag dismissed");
+    } catch (err) {
+      toast.error((err as Error).message);
+      setDismissing(false);
+    }
+  }
 
   return (
     <motion.section
@@ -249,7 +275,29 @@ function FlagDetail({ flag, now }: { flag: FlagInfo; now: number }) {
           {flag.updated_at !== flag.created_at &&
             ` · updated ${timeAgo(flag.updated_at, now)}`}
         </span>
+        <Button
+          variant="outline"
+          size="sm"
+          onClick={dismissFlag}
+          disabled={dismissing}
+          title="Close this flag: the overlap is fine"
+        >
+          <X className="size-3.5" /> Dismiss
+        </Button>
       </div>
+
+      {landed && (
+        <div className="flex items-start gap-3 rounded-xl border border-indigo-200 bg-indigo-50/70 px-4 py-3 text-sm">
+          <Upload className="mt-0.5 size-4 shrink-0 text-indigo-600" />
+          <p>
+            <span className="font-medium">
+              {landed.pushed.user_name} pushed
+            </span>{" "}
+            their side. {landed.waiting.user_name} should pull or rebase before
+            pushing; the flag closes once they do.
+          </p>
+        </div>
+      )}
 
       <h2 className="text-xl font-semibold tracking-tight">
         {flag.files.length === 1

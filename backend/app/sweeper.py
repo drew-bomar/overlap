@@ -6,6 +6,7 @@ from sqlalchemy.orm import Session
 
 from app.board import publish_sessions
 from app.db import SessionLocal
+from app.overlap import ended_with_open_flags, on_sessions_ended, publish_flags
 from app.models import AgentSession, Turn
 
 # no events for this long = the developer walked away or closed the terminal without /exit
@@ -39,10 +40,15 @@ def sweep_inactive(db: Session, now: datetime | None = None) -> list[int]:
 
 
 def sweep_once() -> list[int]:
-    """Run one sweep with its own database session and tell dashboards which sessions ended."""
+    """Run one sweep with its own database session, close flags nobody can act on now,
+    and tell dashboards what changed."""
     with SessionLocal() as db:
         ended = sweep_inactive(db)
+        # also catches flags left open by older code or a missed SessionEnd
+        closed = on_sessions_ended(db, ended + ended_with_open_flags(db))
+        db.commit()
         publish_sessions(db, ended)
+        publish_flags(db, closed)
         return ended
 
 

@@ -1,10 +1,12 @@
 import pytest
+from fastapi.testclient import TestClient
 
+from app.main import app
 from app.models import ConflictFlag
 from app.overlap import severity_for
 from app.realtime import hub
 from tests.test_ingest import GIT, db_rows, edit, send, setup_org
-from tests.test_orgs import second_user
+from tests.test_orgs import register, second_user
 
 
 @pytest.fixture(autouse=True)
@@ -126,3 +128,78 @@ def test_flags_are_members_only(client):
 )
 def test_severity_rules(files, same_branch, expected):
     assert severity_for(files, same_branch) == expected
+
+
+def push(client, headers, git, tool_use_id, prompt_id="p1"):
+    """A Bash `git push` from this session."""
+    fields = {
+        "prompt_id": prompt_id,
+        "tool_name": "Bash",
+        "tool_input": {"command": "git push origin HEAD"},
+        "tool_use_id": tool_use_id,
+    }
+    send(client, headers, "PostToolUse", git=git, **fields)
+
+
+def flagged_pair(client):
+    """alice and bob both edit x.py; returns (alice headers, alice git, bob client, bob headers, bob git)."""
+    alice = setup_org(client)
+    bob_client, bob = join_bob(client)
+    a_git = start(client, alice, "A")
+    b_git = start(bob_client, bob, "B", branch="feat/other")
+    edit_file(client, alice, a_git, "x.py", "a1")
+    edit_file(bob_client, bob, b_git, "x.py", "b1")
+    return alice, a_git, bob_client, bob, b_git
+
+
+def test_push_lands_then_second_push_closes(client, engine):
+    alice, a_git, bob_client, bob, b_git = flagged_pair(client)
+    push(client, alice, a_git, "p-a")
+    (flag,) = db_rows(engine, ConflictFlag)
+    assert flag.status == "landed"
+    assert flag.landed_session_id == 1  # alice's session
+    assert client.get("/api/orgs/1/flags").json()[0]["landed_session_id"] == 1
+    push(client, alice, a_git, "p-a2")  # same side again: no change
+    assert db_rows(engine, ConflictFlag)[0].status == "landed"
+    push(bob_client, bob, b_git, "p-b")
+    assert db_rows(engine, ConflictFlag)[0].status == "closed"
+    assert client.get("/api/orgs/1/flags").json() == []
+
+
+def test_flag_closes_when_both_sessions_end(client, engine):
+    alice, a_git, bob_client, bob, b_git = flagged_pair(client)
+    send(client, alice, "SessionEnd", git=a_git)
+    assert db_rows(engine, ConflictFlag)[0].status == "open"  # bob still working
+    send(bob_client, bob, "SessionEnd", git=b_git)
+    assert db_rows(engine, ConflictFlag)[0].status == "closed"
+
+
+def test_landed_flag_closes_when_the_waiting_side_ends(client, engine):
+    alice, a_git, bob_client, bob, b_git = flagged_pair(client)
+    push(client, alice, a_git, "p-a")
+    send(bob_client, bob, "SessionEnd", git=b_git)
+    assert db_rows(engine, ConflictFlag)[0].status == "closed"
+
+
+def test_closed_pair_can_be_flagged_again(client, engine):
+    alice, a_git, bob_client, bob, b_git = flagged_pair(client)
+    client.post("/api/orgs/1/flags/1/dismiss")
+    edit_file(client, alice, a_git, "y.py", "a2")
+    edit_file(bob_client, bob, b_git, "y.py", "b2")
+    old, new = db_rows(engine, ConflictFlag)
+    assert (old.status, new.status) == ("closed", "open")
+    assert new.files == ["y.py"]  # x.py was dismissed as fine, so only the new overlap
+
+
+def test_dismiss(client, engine):
+    flagged_pair(client)
+    with client.websocket_connect("/ws?org_id=1") as ws:
+        assert client.post("/api/orgs/1/flags/1/dismiss").status_code == 204
+        message = ws.receive_json()
+        assert message["type"] == "flag.updated"
+        assert message["data"]["status"] == "closed"
+    assert client.post("/api/orgs/1/flags/1/dismiss").status_code == 204  # idempotent
+    assert client.post("/api/orgs/1/flags/99/dismiss").status_code == 404
+    outsider = TestClient(app)
+    register(outsider, "carol")
+    assert outsider.post("/api/orgs/1/flags/1/dismiss").status_code == 404

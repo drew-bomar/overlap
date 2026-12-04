@@ -26,6 +26,7 @@ import {
   type EventInfo,
   type FlagInfo,
   involves,
+  landedSides,
   type RepoFiles,
   type SessionCard,
 } from "@/lib/board";
@@ -97,6 +98,7 @@ export function BoardProvider({ children }: { children: React.ReactNode }) {
   const [error, setError] = useState("");
   const firstLoad = useRef(true);
   const knownSessions = useRef(new Set<number>()); // for "started a session" toasts
+  const landedAlerts = useRef(new Set<number>()); // flags I've been told to pull for
 
   const fail = useCallback((err: unknown) => {
     if (err instanceof ApiError && err.status === 401) {
@@ -168,6 +170,7 @@ export function BoardProvider({ children }: { children: React.ReactNode }) {
       } else {
         const flag = message.data;
         if (message.type === "flag.created") alertFlag(flag);
+        else alertLanded(flag);
         setFlags((prev) => {
           const next = new Map(prev);
           if (flag.status === "closed") next.delete(flag.id);
@@ -201,6 +204,23 @@ export function BoardProvider({ children }: { children: React.ReactNode }) {
           action,
         });
       }
+    }
+
+    // tell the side that still has to pull, once, when the other side pushes
+    function alertLanded(flag: FlagInfo) {
+      const sides = landedSides(flag);
+      const me = meRef.current;
+      if (!sides || !me || sides.waiting.user_id !== me.id) return;
+      if (landedAlerts.current.has(flag.id)) return;
+      landedAlerts.current.add(flag.id);
+      toast.warning(`${sides.pushed.user_name} pushed overlapping changes`, {
+        description: `Pull or rebase before you push · ${flag.files.join(", ")}`,
+        action: {
+          label: "View",
+          onClick: () => router.push(`/orgs/${orgId}/flags?flag=${flag.id}`),
+        },
+        duration: 15000,
+      });
     }
 
     function handle(message: BoardMessage) {

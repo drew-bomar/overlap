@@ -67,6 +67,7 @@ export type FlagInfo = {
   files: string[];
   explanation: string;
   sides: [FlagSide, FlagSide];
+  landed_session_id: number | null; // the side that pushed first
   created_at: string;
   updated_at: string;
 };
@@ -145,4 +146,15 @@ export function goalOf(session: SessionCard): string {
   const turn = session.turns[0];
   if (!turn) return "Starting session";
   return turn.goal || turn.summary || "Untitled turn";
+}
+
+// Once a flag lands, the side that hasn't pushed yet has to pull or rebase.
+export function landedSides(
+  flag: FlagInfo,
+): { pushed: FlagSide; waiting: FlagSide } | null {
+  if (flag.status !== "landed" || flag.landed_session_id === null) return null;
+  const [a, b] = flag.sides;
+  return a.session_id === flag.landed_session_id
+    ? { pushed: a, waiting: b }
+    : { pushed: b, waiting: a };
 }

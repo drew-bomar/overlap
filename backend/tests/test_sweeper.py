@@ -1,10 +1,13 @@
 from datetime import datetime, timedelta, timezone
 
+from sqlalchemy import select, update
 from sqlalchemy.orm import Session
 
-from app.models import AgentSession, Turn
+from app.models import AgentSession, ConflictFlag, Turn
+from app.overlap import ended_with_open_flags, on_sessions_ended
 from app.sweeper import sweep_inactive
 from tests.test_ingest import db_rows, send, setup_org
+from tests.test_overlap import flagged_pair
 
 
 def test_sweeper_ends_only_stale_sessions(client, engine):
@@ -31,3 +34,15 @@ def test_sweeper_skips_already_ended(client, engine):
     later = datetime.now(timezone.utc) + timedelta(hours=3)
     with Session(engine) as db:
         assert sweep_inactive(db, now=later) == []
+
+
+def test_sweep_closes_flags_whose_sessions_all_ended(client, engine):
+    flagged_pair(client)
+    with Session(engine) as db:
+        # both sessions end without a SessionEnd reaching the flag logic
+        db.execute(update(AgentSession).values(status="ended"))
+        db.commit()
+        assert ended_with_open_flags(db) == [1, 2]
+        on_sessions_ended(db, ended_with_open_flags(db))
+        db.commit()
+        assert db.scalar(select(ConflictFlag.status)) == "closed"

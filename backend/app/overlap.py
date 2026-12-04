@@ -4,6 +4,10 @@ When a session edits a file, look for other open sessions in the same repo that 
 also edited it. Each such pair of sessions gets one conflict flag listing every file
 they share; later overlaps update that same flag instead of creating new ones.
 Stage 2 (the LLM analyst) refines the severity and explanation afterwards.
+
+Lifecycle: open -> landed (one side ran `git push`, so the other side should pull or
+rebase) -> closed (the other side pushed too, both sessions ended, or someone
+dismissed it). A closed pair can be flagged again if they overlap anew.
 """
 
 import re
@@ -42,6 +46,7 @@ class FlagOut(BaseModel):
     files: list[str]
     explanation: str
     sides: list[FlagSide]  # always two: session_a then session_b
+    landed_session_id: int | None  # the side that pushed first, once landed
     created_at: datetime
     updated_at: datetime
 
@@ -148,6 +153,7 @@ def flag_out(db: Session, flag: ConflictFlag) -> FlagOut:
         files=flag.files,
         explanation=flag.explanation,
         sides=flag_sides(db, flag),
+        landed_session_id=flag.landed_session_id,
         created_at=flag.created_at,
         updated_at=flag.updated_at,
     )
@@ -264,3 +270,77 @@ def open_flags(db: Session, org_id: int, repo_id: int | None = None) -> list[Fla
     if repo_id is not None:
         query = query.where(Repo.id == repo_id)
     return [flag_out(db, flag) for flag in db.scalars(query)]
+
+
+def unclosed_flags_for(db: Session, session_ids: list[int]) -> list[ConflictFlag]:
+    """Every open or landed flag that involves any of these sessions."""
+    return list(
+        db.scalars(
+            select(ConflictFlag).where(
+                ConflictFlag.status != "closed",
+                (ConflictFlag.session_a_id.in_(session_ids))
+                | (ConflictFlag.session_b_id.in_(session_ids)),
+            )
+        )
+    )
+
+
+def on_push(db: Session, session: AgentSession) -> list[tuple[ConflictFlag, bool]]:
+    """A session pushed. Its open flags become landed (the other side must now pull or
+    rebase); a landed flag closes once the other side pushes too. Does not commit."""
+    changed = []
+    for flag in unclosed_flags_for(db, [session.id]):
+        if flag.status == "open":
+            flag.status = "landed"
+            flag.landed_session_id = session.id
+        elif flag.landed_session_id != session.id:
+            flag.status = "closed"  # both sides have pushed; git resolves the rest
+        else:
+            continue  # the same side pushed again
+        changed.append((flag, False))
+    return changed
+
+
+def on_sessions_ended(
+    db: Session, session_ids: list[int]
+) -> list[tuple[ConflictFlag, bool]]:
+    """Close flags that nobody can act on anymore: both sessions ended, or the flag
+    landed and the side that still had to pull has ended. Does not commit."""
+    changed = []
+    for flag in unclosed_flags_for(db, session_ids):
+        a = db.get(AgentSession, flag.session_a_id)
+        b = db.get(AgentSession, flag.session_b_id)
+        waiting = b if flag.landed_session_id == a.id else a
+        both_done = a.status == "ended" and b.status == "ended"
+        if both_done or (flag.status == "landed" and waiting.status == "ended"):
+            flag.status = "closed"
+            changed.append((flag, False))
+    return changed
+
+
+def dismiss(db: Session, flag: ConflictFlag) -> list[tuple[ConflictFlag, bool]]:
+    """Someone on the team says this overlap is fine. Does not commit."""
+    if flag.status == "closed":
+        return []
+    flag.status = "closed"
+    return [(flag, False)]
+
+
+def org_flag(db: Session, org_id: int, flag_id: int) -> ConflictFlag | None:
+    """A flag by id, only if it belongs to this org."""
+    return db.scalar(
+        select(ConflictFlag)
+        .join(AgentSession, AgentSession.id == ConflictFlag.session_a_id)
+        .join(Repo, Repo.id == AgentSession.repo_id)
+        .where(ConflictFlag.id == flag_id, Repo.org_id == org_id)
+    )
+
+
+def ended_with_open_flags(db: Session) -> list[int]:
+    """Ended sessions that still have unclosed flags (the sweeper re-checks these)."""
+    ids = set()
+    for flag in db.scalars(select(ConflictFlag).where(ConflictFlag.status != "closed")):
+        for session_id in (flag.session_a_id, flag.session_b_id):
+            if db.get(AgentSession, session_id).status == "ended":
+                ids.add(session_id)
+    return sorted(ids)

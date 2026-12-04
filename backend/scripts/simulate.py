@@ -28,6 +28,7 @@ REMOTE = "git@github.com:drew-bomar/overlap-demo.git"
 ORG_NAME = "Sim Team"
 PASSWORD = "simulate123"
 DEVS = ["alice", "bob", "carol", "dave", "erin"]
+PUSH_CHANCE = 0.4  # how often a session pushes at the end
 
 # what `git ls-files` would print in the fake devs' clones, for the repository map
 REPO_FILES = [
@@ -228,9 +229,12 @@ class FakeAgent:
         self.send("PostToolUse", **fields)
         self.git.pop("changed_files", None)
 
-    def run_turn(self, scenario, step):
-        """One prompt and the work it causes: reads, edits, a test run, then Stop."""
-        goal, _, reads, edits, test_command = scenario
+    def run_turn(self, scenario, step, last=False):
+        """One prompt and the work it causes: reads, edits, a test run, then Stop.
+
+        The session's last turn sometimes ends with a `git push`, which lands flags.
+        """
+        goal, branch, reads, edits, test_command = scenario
         prompt_id = str(uuid.uuid4())
         prompt = goal if step == 0 else "Keep going: " + goal.lower()
         self.send("UserPromptSubmit", prompt_id=prompt_id, prompt=prompt)
@@ -251,6 +255,9 @@ class FakeAgent:
                 )
         self.pause()
         self.tool(prompt_id, "Bash", {"command": test_command})
+        if last and random.random() < PUSH_CHANCE:
+            self.pause()
+            self.tool(prompt_id, "Bash", {"command": "git push -u origin " + branch})
         self.pause()
         self.send(
             "Stop",
@@ -272,7 +279,7 @@ class FakeAgent:
         self.send("SessionStart", source="startup")
         try:
             for step in range(turns):
-                self.run_turn(scenario, step)
+                self.run_turn(scenario, step, last=step == turns - 1)
                 self.pause(1, 4)
         finally:
             self.send("SessionEnd", reason="prompt_input_exit")

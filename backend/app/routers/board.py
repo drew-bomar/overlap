@@ -22,7 +22,7 @@ from app.board import (
 )
 from app.deps import SESSION_COOKIE, DbSession, Member, user_for_login
 from app.models import AgentSession, Membership, Repo
-from app.overlap import FlagOut, open_flags
+from app.overlap import FlagOut, dismiss, open_flags, org_flag, publish_flags
 from app.realtime import Connection, hub
 
 router = APIRouter(tags=["board"])
@@ -53,6 +53,17 @@ def get_board(org_id: int, member: Member, db: DbSession):
 def list_flags(org_id: int, member: Member, db: DbSession, repo_id: int | None = None):
     """Unclosed conflict flags for the Flags page, newest activity first."""
     return open_flags(db, org_id, repo_id)
+
+
+@router.post("/api/orgs/{org_id}/flags/{flag_id}/dismiss", status_code=204)
+def dismiss_flag(org_id: int, flag_id: int, member: Member, db: DbSession):
+    """Close a flag by hand ("this overlap is fine"); any org member may do it."""
+    flag = org_flag(db, org_id, flag_id)
+    if flag is None:
+        raise HTTPException(404, "Flag not found")
+    changed = dismiss(db, flag)
+    db.commit()
+    publish_flags(db, changed)
 
 
 @router.get("/api/orgs/{org_id}/sessions", response_model=list[SessionCard])

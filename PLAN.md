@@ -109,9 +109,10 @@ Legend: **[D]** Drew types (full code given in chat with explanations) · **[C]*
 - [x] [D] Team board (devs + turns panel, repository map from `git ls-files` sent at SessionStart), Sessions list, Turn replay; shadcn/ui + Motion + Sonner
 
 ### Phase 5 — Analyst + flags · Dec 3–5
-- [ ] [D] Stage 1 SQL overlap + Stage 2 analyst (mock first, then live)
-- [ ] [C] Flag lifecycle (open → landed → closed, manual dismiss), daily cap
-- [ ] [C] Flags UI + dashboard alerts (targeted + team-wide)
+- [x] [D] Stage 1 SQL overlap: one flag per session pair, severity rules (`app/overlap.py`)
+- [x] [C] Flag lifecycle: open → landed (one side pushed) → closed (other side pushed / both ended / dismissed); sweeper closes stragglers
+- [x] [C] Flags UI + dashboard alerts (targeted + team-wide toasts, header badge, map markers)
+- [ ] [D] Stage 2 analyst (mock first, then live Haiku) + daily cap
 
 #### Deferred from Phase 5 (Dec 3: cut for time; revisit after submission)
 Each needs agent-side changes; warnings also risk breaking "observe, never steer".
