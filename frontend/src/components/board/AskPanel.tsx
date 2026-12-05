@@ -1,0 +1,453 @@
+"use client";
+
+import {
+  ArrowUp,
+  FileSearch,
+  Flag,
+  ListTree,
+  MessageCircleQuestion,
+  RotateCcw,
+  SquareTerminal,
+} from "lucide-react";
+import { AnimatePresence, motion } from "motion/react";
+import Link from "next/link";
+import { Fragment, useEffect, useRef, useState } from "react";
+
+import { useBoard } from "@/components/board/BoardProvider";
+import { Button } from "@/components/ui/button";
+import {
+  Sheet,
+  SheetContent,
+  SheetDescription,
+  SheetTitle,
+  SheetTrigger,
+} from "@/components/ui/sheet";
+import { api } from "@/lib/api";
+import { cn } from "@/lib/utils";
+
+type Step = { tool: string; label: string };
+type AskReply = { answer: string; steps: Step[]; answered_by: string };
+type Message =
+  | { role: "user"; content: string }
+  | {
+      role: "assistant";
+      content: string;
+      steps: Step[];
+      answeredBy: string;
+    }
+  | { role: "error"; content: string; question: string };
+
+const SUGGESTIONS = [
+  "Who's working right now, and on what?",
+  "Is anything risky before I push?",
+  "Is anyone touching the same files as me?",
+  "Summarize what the team did today",
+];
+
+const STEP_ICON: Record<string, typeof Flag> = {
+  list_sessions: ListTree,
+  get_session: SquareTerminal,
+  list_flags: Flag,
+  file_activity: FileSearch,
+};
+
+const THINKING = [
+  "Reading the board…",
+  "Checking sessions…",
+  "Looking for overlaps…",
+  "Writing an answer…",
+];
+
+const MAX_HISTORY = 20;
+
+export default function AskPanel() {
+  const { orgId, repoId } = useBoard();
+  const [open, setOpen] = useState(false);
+  const [messages, setMessages] = useState<Message[]>([]);
+  const [draft, setDraft] = useState("");
+  const [pending, setPending] = useState(false);
+  const scroller = useRef<HTMLDivElement>(null);
+  const input = useRef<HTMLTextAreaElement>(null);
+
+  // ⌘J / Ctrl+J toggles the panel from anywhere in the org
+  useEffect(() => {
+    function onKey(e: KeyboardEvent) {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "j") {
+        e.preventDefault();
+        setOpen((o) => !o);
+      }
+    }
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
+
+  useEffect(() => {
+    scroller.current?.scrollTo({
+      top: scroller.current.scrollHeight,
+      behavior: "smooth",
+    });
+  }, [messages, pending]);
+
+  async function send(question: string) {
+    const q = question.trim();
+    if (!q || pending) return;
+    const history = messages
+      .filter((m) => m.role !== "error")
+      .slice(-MAX_HISTORY)
+      .map((m) => ({ role: m.role, content: m.content }));
+    setMessages((ms) => [
+      ...ms.filter((m) => m.role !== "error"),
+      { role: "user", content: q },
+    ]);
+    setDraft("");
+    setPending(true);
+    try {
+      const reply = await api<AskReply>(`/orgs/${orgId}/ask`, {
+        method: "POST",
+        body: { question: q, history, repo_id: repoId },
+      });
+      setMessages((ms) => [
+        ...ms,
+        {
+          role: "assistant",
+          content: reply.answer,
+          steps: reply.steps,
+          answeredBy: reply.answered_by,
+        },
+      ]);
+    } catch (err) {
+      setMessages((ms) => [
+        ...ms.slice(0, -1),
+        { role: "error", content: (err as Error).message, question: q },
+      ]);
+      setDraft(q);
+    } finally {
+      setPending(false);
+      input.current?.focus();
+    }
+  }
+
+  return (
+    <Sheet open={open} onOpenChange={setOpen}>
+      <SheetTrigger asChild>
+        <Button variant="outline" size="sm" className="gap-1.5">
+          <MessageCircleQuestion className="size-4 text-indigo-600" />
+          <span className="hidden sm:inline">Ask</span>
+          <kbd className="ml-1 hidden rounded border bg-muted px-1 font-mono text-[10px] text-muted-foreground lg:inline">
+            ⌘J
+          </kbd>
+        </Button>
+      </SheetTrigger>
+      <SheetContent
+        side="right"
+        className="w-full gap-0 p-0 sm:max-w-md"
+        onOpenAutoFocus={(e) => {
+          e.preventDefault();
+          input.current?.focus();
+        }}
+      >
+        <div className="flex items-center gap-2 border-b px-4 py-3 pr-12">
+          <MessageCircleQuestion className="size-4 text-indigo-600" />
+          <SheetTitle className="text-sm font-semibold">Ask Overlap</SheetTitle>
+          <SheetDescription className="sr-only">
+            Ask questions about who is working on what. Answers come from the
+            live board.
+          </SheetDescription>
+          {messages.length > 0 && (
+            <Button
+              variant="ghost"
+              size="sm"
+              className="ml-auto h-7 gap-1 px-2 text-xs text-muted-foreground"
+              onClick={() => setMessages([])}
+              disabled={pending}
+            >
+              <RotateCcw className="size-3" /> New chat
+            </Button>
+          )}
+        </div>
+
+        <div
+          ref={scroller}
+          className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-4 py-4"
+        >
+          {messages.length === 0 && !pending && (
+            <EmptyState onPick={(q) => void send(q)} />
+          )}
+          {messages.map((m, i) => (
+            <MessageView key={i} message={m} onRetry={send} />
+          ))}
+          <AnimatePresence>{pending && <Thinking />}</AnimatePresence>
+        </div>
+
+        <form
+          className="border-t p-3"
+          onSubmit={(e) => {
+            e.preventDefault();
+            void send(draft);
+          }}
+        >
+          <div className="flex items-end gap-2 rounded-lg border bg-background px-3 py-2 focus-within:border-indigo-400 focus-within:ring-2 focus-within:ring-indigo-100">
+            <textarea
+              ref={input}
+              value={draft}
+              onChange={(e) => setDraft(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter" && !e.shiftKey) {
+                  e.preventDefault();
+                  void send(draft);
+                }
+              }}
+              rows={1}
+              maxLength={2000}
+              placeholder="Ask about sessions, files, or flags…"
+              aria-label="Your question"
+              className="field-sizing-content max-h-32 min-h-6 flex-1 resize-none bg-transparent text-sm outline-none placeholder:text-muted-foreground"
+            />
+            <Button
+              type="submit"
+              size="icon"
+              className="size-7 shrink-0 rounded-md bg-indigo-600 hover:bg-indigo-700"
+              disabled={!draft.trim() || pending}
+              aria-label="Send"
+            >
+              <ArrowUp className="size-4" />
+            </Button>
+          </div>
+          <p className="mt-1.5 px-1 text-[11px] text-muted-foreground">
+            Answers use session goals, summaries, and file activity. Overlap
+            never sees your code.
+          </p>
+        </form>
+      </SheetContent>
+    </Sheet>
+  );
+}
+
+function EmptyState({ onPick }: { onPick: (q: string) => void }) {
+  return (
+    <div className="my-auto flex flex-col items-center px-2 text-center">
+      <div className="mb-3 flex size-10 items-center justify-center rounded-full bg-indigo-50">
+        <MessageCircleQuestion className="size-5 text-indigo-600" />
+      </div>
+      <h3 className="text-sm font-semibold">What do you want to know?</h3>
+      <p className="mt-1 max-w-72 text-xs text-muted-foreground">
+        Ask about your team&apos;s agent sessions. Claude looks up the live
+        board to answer.
+      </p>
+      <div className="mt-5 flex w-full flex-col gap-2">
+        {SUGGESTIONS.map((q) => (
+          <button
+            key={q}
+            onClick={() => onPick(q)}
+            className="rounded-lg border px-3 py-2 text-left text-sm transition-colors hover:border-indigo-300 hover:bg-indigo-50/60"
+          >
+            {q}
+          </button>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+function Thinking() {
+  const [i, setI] = useState(0);
+  useEffect(() => {
+    const t = setInterval(() => setI((n) => (n + 1) % THINKING.length), 1800);
+    return () => clearInterval(t);
+  }, []);
+  return (
+    <motion.div
+      initial={{ opacity: 0, y: 4 }}
+      animate={{ opacity: 1, y: 0 }}
+      exit={{ opacity: 0 }}
+      className="flex items-center gap-2 text-sm text-muted-foreground"
+      role="status"
+    >
+      <span className="flex gap-1">
+        {[0, 1, 2].map((d) => (
+          <motion.span
+            key={d}
+            className="size-1.5 rounded-full bg-indigo-400"
+            animate={{ opacity: [0.3, 1, 0.3] }}
+            transition={{ duration: 1, repeat: Infinity, delay: d * 0.15 }}
+          />
+        ))}
+      </span>
+      <AnimatePresence mode="wait">
+        <motion.span
+          key={i}
+          initial={{ opacity: 0, y: 3 }}
+          animate={{ opacity: 1, y: 0 }}
+          exit={{ opacity: 0, y: -3 }}
+          transition={{ duration: 0.2 }}
+        >
+          {THINKING[i]}
+        </motion.span>
+      </AnimatePresence>
+    </motion.div>
+  );
+}
+
+function MessageView({
+  message,
+  onRetry,
+}: {
+  message: Message;
+  onRetry: (q: string) => void;
+}) {
+  if (message.role === "user") {
+    return (
+      <motion.div
+        initial={{ opacity: 0, y: 4 }}
+        animate={{ opacity: 1, y: 0 }}
+        className="ml-10 self-end rounded-2xl rounded-br-md bg-indigo-600 px-3.5 py-2 text-sm whitespace-pre-wrap text-white"
+      >
+        {message.content}
+      </motion.div>
+    );
+  }
+  if (message.role === "error") {
+    return (
+      <div className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-800">
+        Couldn&apos;t get an answer: {message.content}{" "}
+        <button
+          className="font-medium underline underline-offset-2"
+          onClick={() => onRetry(message.question)}
+        >
+          Try again
+        </button>
+      </div>
+    );
+  }
+  return (
+    <motion.div
+      initial={{ opacity: 0, y: 4 }}
+      animate={{ opacity: 1, y: 0 }}
+      className="mr-4 flex flex-col gap-2"
+    >
+      {message.steps.length > 0 && (
+        <div className="flex flex-wrap gap-1.5">
+          {message.steps.map((s, i) => {
+            const Icon = STEP_ICON[s.tool] ?? ListTree;
+            return (
+              <span
+                key={i}
+                className="inline-flex max-w-full items-center gap-1 rounded-md bg-muted px-1.5 py-0.5 text-[11px] text-muted-foreground"
+              >
+                <Icon className="size-3 shrink-0" />
+                <span className="truncate">{s.label}</span>
+              </span>
+            );
+          })}
+        </div>
+      )}
+      <Answer text={message.content} />
+      {message.answeredBy === "mock" && (
+        <p className="text-[11px] text-muted-foreground">
+          Rule-based summary (no AI call)
+        </p>
+      )}
+    </motion.div>
+  );
+}
+
+// --- a tiny markdown renderer: paragraphs, bullets, **bold**, `code`, and
+// [session N] / [flag N] references that link into the board
+
+function Answer({ text }: { text: string }) {
+  const blocks: { list: boolean; lines: string[] }[] = [];
+  for (const raw of text.split("\n")) {
+    const line = raw.trimEnd();
+    const bullet = /^\s*[-*]\s+/.test(line);
+    if (!line.trim()) {
+      blocks.push({ list: false, lines: [] });
+      continue;
+    }
+    const last = blocks[blocks.length - 1];
+    const content = bullet ? line.replace(/^\s*[-*]\s+/, "") : line.trim();
+    if (last && last.lines.length > 0 && last.list === bullet) {
+      last.lines.push(content);
+    } else {
+      blocks.push({ list: bullet, lines: [content] });
+    }
+  }
+  return (
+    <div className="flex flex-col gap-2 text-sm leading-relaxed">
+      {blocks
+        .filter((b) => b.lines.length > 0)
+        .map((b, i) =>
+          b.list ? (
+            <ul key={i} className="flex flex-col gap-1 pl-4">
+              {b.lines.map((l, j) => (
+                <li key={j} className="list-disc marker:text-muted-foreground">
+                  <Inline text={l} />
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <p key={i}>
+              {b.lines.map((l, j) => (
+                <Fragment key={j}>
+                  {j > 0 && <br />}
+                  <Inline text={l} />
+                </Fragment>
+              ))}
+            </p>
+          ),
+        )}
+    </div>
+  );
+}
+
+const INLINE = /(\*\*[^*]+\*\*|`[^`]+`|\[(?:session|flag) \d+\])/g;
+
+function Inline({ text }: { text: string }) {
+  const { orgId } = useBoard();
+  return (
+    <>
+      {text.split(INLINE).map((part, i) => {
+        if (part.startsWith("**") && part.endsWith("**") && part.length > 4) {
+          return (
+            <strong key={i} className="font-semibold">
+              <Inline text={part.slice(2, -2)} />
+            </strong>
+          );
+        }
+        if (part.startsWith("`") && part.endsWith("`") && part.length > 2) {
+          return (
+            <code
+              key={i}
+              className="rounded bg-muted px-1 py-px font-mono text-[12px]"
+            >
+              {part.slice(1, -1)}
+            </code>
+          );
+        }
+        const ref = /^\[(session|flag) (\d+)\]$/.exec(part);
+        if (ref) {
+          const [, kind, id] = ref;
+          const href =
+            kind === "session"
+              ? `/orgs/${orgId}/sessions/${id}`
+              : `/orgs/${orgId}/flags?flag=${id}`;
+          return (
+            <Link
+              key={i}
+              href={href}
+              className={cn(
+                "inline-flex items-center gap-0.5 rounded px-1 py-px align-baseline text-[12px] font-medium whitespace-nowrap",
+                kind === "session"
+                  ? "bg-indigo-50 text-indigo-700 hover:bg-indigo-100"
+                  : "bg-amber-50 text-amber-800 hover:bg-amber-100",
+              )}
+            >
+              {kind === "flag" && <Flag className="size-3" />}
+              {kind === "session" ? `Session ${id}` : `Flag ${id}`}
+            </Link>
+          );
+        }
+        return <Fragment key={i}>{part}</Fragment>;
+      })}
+    </>
+  );
+}

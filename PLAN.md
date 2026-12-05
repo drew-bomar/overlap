@@ -121,9 +121,11 @@ Each needs agent-side changes; warnings also risk breaking "observe, never steer
 - [ ] [C] `tasks` table + `turns.task_id`; nudges so agents call `report_goal` (tool description, SessionStart context, PreToolUse reminder when missing)
 - [ ] Line-level overlap: hook records edited line ranges (Edit tool old/new strings, `git diff -U0` hunks for Bash edits), never code
 
-### Phase 6 — Chat + visualization (creative) · Dec 2–4
-- [ ] [D] Chat agent tool loop
-- [ ] [D]/[C] Agent visualization (design from separate session)
+### Phase 6 — Ask Overlap + visualization (creative) · Dec 5
+- [x] [C] Ask Overlap: `POST /api/orgs/{id}/ask`, Claude tool loop (list_sessions, get_session, list_flags, file_activity) scoped to the asker's org/repo, shares the analyst's daily cap, mock fallback
+- [x] [C] Ask panel (⌘J): suggestions, tool-step chips, `[session N]` / `[flag N]` links
+- [x] [C] Agent visualization: team board + repo map (Phase 4)
+- [ ] Stretch: stream tool steps live (SSE)
 
 ### Phase 7 — Polish · Dec 4–6
 - [ ] [C] Responsive layout, animations for new sessions/flags
@@ -132,7 +134,8 @@ Each needs agent-side changes; warnings also risk breaking "observe, never steer
 - [ ] Demo rehearsal: 2–3 real sessions (+ TA's session) on `overlap-demo`
 
 ### Dec 6–7 — Buffer + submission
-- [ ] README (name/ID), AI reflection, `CSE_3300_AI_LOG.md`
+- [ ] README (name/ID), AI reflection
+- [x] `CSE_3300_AI_LOG.md` through Dec 5 save point; append the rest at the end
 
 ### Stretch (week 2+, in order)
 1. Repo file tree + contents via read-only GitHub token (stored encrypted)

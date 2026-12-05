@@ -4,6 +4,7 @@ import { ChevronDown, FolderGit2, LogOut, Settings, Users } from "lucide-react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 
+import AskPanel from "@/components/board/AskPanel";
 import { useBoard } from "@/components/board/BoardProvider";
 import { Button } from "@/components/ui/button";
 import {
@@ -157,6 +158,7 @@ export default function OrgHeader() {
         </nav>
 
         <div className="ml-auto flex items-center gap-4 text-sm">
+          <AskPanel />
           <span className="flex items-center gap-2" title={`Board ${status}`}>
             <span className="relative flex size-2">
               {status === "live" && (
