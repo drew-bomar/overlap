@@ -68,6 +68,7 @@ export type FlagInfo = {
   explanation: string;
   sides: [FlagSide, FlagSide];
   landed_session_id: number | null; // the side that pushed first
+  analyst: string; // "rules", "mock", or the Claude model id that wrote the explanation
   created_at: string;
   updated_at: string;
 };
@@ -157,4 +158,15 @@ export function landedSides(
   return a.session_id === flag.landed_session_id
     ? { pushed: a, waiting: b }
     : { pushed: b, waiting: a };
+}
+
+// "claude-opus-5-5" -> "Claude Opus 5.5"; rules/mock get plain labels
+export function analystLabel(analyst: string): string {
+  if (analyst === "rules") return "Rule-based · analyzing…";
+  if (analyst === "mock") return "Mock analyst";
+  return analyst
+    .replace(/-(\d+)-(\d+)$/, " $1.$2")
+    .split(/[-\s]/)
+    .map((w) => (/^\d/.test(w) ? w : w[0].toUpperCase() + w.slice(1)))
+    .join(" ");
 }

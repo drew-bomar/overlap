@@ -215,6 +215,8 @@ class ConflictFlag(Base):
     files: Mapped[list[str]] = mapped_column(JSONB)
     severity: Mapped[str] = mapped_column(String(10))
     explanation: Mapped[str] = mapped_column(Text)
+    # who wrote severity + explanation: "rules" (Stage 1), "mock", or a Claude model id
+    analyst: Mapped[str] = mapped_column(String(40), server_default="rules")
     status: Mapped[str] = mapped_column(String(10), server_default="open")
     landed_session_id: Mapped[int | None] = mapped_column(
         ForeignKey("sessions.id", ondelete="SET NULL")

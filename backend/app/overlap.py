@@ -47,6 +47,7 @@ class FlagOut(BaseModel):
     explanation: str
     sides: list[FlagSide]  # always two: session_a then session_b
     landed_session_id: int | None  # the side that pushed first, once landed
+    analyst: str  # "rules", "mock", or the Claude model that wrote the explanation
     created_at: datetime
     updated_at: datetime
 
@@ -154,6 +155,7 @@ def flag_out(db: Session, flag: ConflictFlag) -> FlagOut:
         explanation=flag.explanation,
         sides=flag_sides(db, flag),
         landed_session_id=flag.landed_session_id,
+        analyst=flag.analyst,
         created_at=flag.created_at,
         updated_at=flag.updated_at,
     )
@@ -210,6 +212,7 @@ def upsert_flag(
     flag.severity = severity
     sides = flag_sides(db, flag)
     flag.explanation = explain(sides[0], sides[1], files)
+    flag.analyst = "rules"  # until Stage 2 re-judges the new file set
     return flag, created
 
 

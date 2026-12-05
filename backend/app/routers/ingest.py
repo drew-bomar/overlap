@@ -1,11 +1,12 @@
 from datetime import datetime, timezone
 
-from fastapi import APIRouter
+from fastapi import APIRouter, BackgroundTasks
 from sqlalchemy import select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
 from app.adapters import claude_code
+from app.analyst import analyze_flags
 from app.board import publish_events, publish_sessions, update_repo_files
 from app.deps import DbSession, TokenAuth
 from app.models import AgentSession, ApiToken, Repo, SessionEvent, Turn
@@ -183,7 +184,9 @@ def apply_event(
 
 
 @router.post("", status_code=202)
-def ingest(body: IngestRequest, token: TokenAuth, db: DbSession):
+def ingest(
+    body: IngestRequest, token: TokenAuth, db: DbSession, background: BackgroundTasks
+):
     """Endpoint the hook script posts every agent event to.
 
     Returns {"status": ...}: "ignored" (adapter skipped it), "dropped" (repo not
@@ -204,7 +207,8 @@ def ingest(body: IngestRequest, token: TokenAuth, db: DbSession):
     )
     new_events = apply_event(db, session, event, body.git)
     # Stage 1 analyst: did these edits overlap another open session's work?
-    flags = detect(db, session, new_events)
+    detected = detect(db, session, new_events)
+    flags = list(detected)
     # flag lifecycle: a push lands this session's flags; an ending may close them
     if event.kind == "push":
         flags += on_push(db, session)
@@ -220,6 +224,10 @@ def ingest(body: IngestRequest, token: TokenAuth, db: DbSession):
         publish_events(db, new_events)
         publish_sessions(db, [session.id])
         publish_flags(db, flags)
+    if detected:
+        # Stage 2 analyst runs after the response is sent, so the hook never waits
+        ids = [flag.id for flag, _ in detected]
+        background.add_task(analyze_flags, ids, db.get_bind())
     if files_changed:
         # small ping, not the list itself; dashboards refetch /repos/{id}/files
         publish(repo.org_id, "repo.files", {"repo_id": repo.id})

@@ -24,6 +24,10 @@ services:
     environment:
       DATABASE_URL: postgresql+psycopg://overlap:${POSTGRES_PASSWORD}@db:5432/overlap
       COOKIE_SECURE: ${COOKIE_SECURE:-true}
+      ANALYST_MODE: ${ANALYST_MODE:-mock}
+      ANALYST_MODEL: ${ANALYST_MODEL:-claude-opus-5-5}
+      ANALYST_DAILY_CAP: ${ANALYST_DAILY_CAP:-300}
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
     depends_on:
       db:
         condition: service_healthy

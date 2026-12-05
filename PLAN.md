@@ -51,7 +51,7 @@ Coordination board for teams using coding agents. Agent sessions report what the
 | Notify | In-session warning via PreToolUse/UserPromptSubmit (primary) + dashboard alerts (targeted + team-wide) | Dev hears about it before pushing |
 | Warnings | Warn, never block; failures fail open | Overlap can never hurt dev experience |
 | Chat agent | Tool-use loop over DB query tools | Tokens scale with question, not org size |
-| Budget | `ANALYST_MODE=mock` (default, no API calls) / `live` (Haiku + prompt caching); daily call cap in DB | Limited test tokens |
+| Budget | `ANALYST_MODE=mock` (default, no API calls) / `live` (`ANALYST_MODEL`, default Claude Opus 5.5); `ANALYST_DAILY_CAP` live calls/day in DB, mock past it | ~2¢ per live call |
 | Real-time | One WS channel per org; typed messages; per-org sequence numbers + resync from DB; single `publish()` choke point | Reconnect safety; Redis swap-in later for scale |
 | Invites | Expiring, reusable join links | No email service |
 | Deploy | EC2 early (end of week 1); Docker Compose + Caddy; Elastic IP + `sslip.io`; personal domain later. No Kubernetes | One box, three containers |
@@ -112,7 +112,7 @@ Legend: **[D]** Drew types (full code given in chat with explanations) · **[C]*
 - [x] [D] Stage 1 SQL overlap: one flag per session pair, severity rules (`app/overlap.py`)
 - [x] [C] Flag lifecycle: open → landed (one side pushed) → closed (other side pushed / both ended / dismissed); sweeper closes stragglers
 - [x] [C] Flags UI + dashboard alerts (targeted + team-wide toasts, header badge, map markers)
-- [ ] [D] Stage 2 analyst (mock first, then live Haiku) + daily cap
+- [x] [D] Stage 2 analyst (`app/analyst.py`): background task after ingest; mock by default, live Claude (Opus 5.5, configurable) with structured output, server-side fallback, daily cap in `analyst_usage`
 
 #### Deferred from Phase 5 (Dec 3: cut for time; revisit after submission)
 Each needs agent-side changes; warnings also risk breaking "observe, never steer".
@@ -127,6 +127,7 @@ Each needs agent-side changes; warnings also risk breaking "observe, never steer
 
 ### Phase 7 — Polish · Dec 4–6
 - [ ] [C] Responsive layout, animations for new sessions/flags
+- [ ] Redesign the Flags page (Dec 4: works, but the layout doesn't feel right yet)
 - [ ] [C] HTML validator pass, lint/format pass
 - [ ] Demo rehearsal: 2–3 real sessions (+ TA's session) on `overlap-demo`
 

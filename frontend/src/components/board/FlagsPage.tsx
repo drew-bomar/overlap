@@ -24,6 +24,7 @@ import SeverityBadge, {
   SEVERITY_STYLE,
 } from "@/components/board/SeverityBadge";
 import {
+  analystLabel,
   involves,
   landedSides,
   repoName,
@@ -331,6 +332,9 @@ function FlagDetail({ flag, now }: { flag: FlagInfo; now: number }) {
       <div className="rounded-xl bg-muted/40 p-4">
         <div className="mb-1.5 flex items-center gap-2 text-sm font-medium">
           <Sparkles className="size-4 text-indigo-500" /> Analyst
+          <span className="ml-auto rounded-md bg-background px-2 py-0.5 text-xs font-normal text-muted-foreground ring-1 ring-border">
+            {analystLabel(flag.analyst)}
+          </span>
         </div>
         <p className="text-sm leading-6 text-muted-foreground">
           {flag.explanation}
