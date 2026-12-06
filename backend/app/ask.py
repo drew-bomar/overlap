@@ -288,7 +288,8 @@ an agent session), say so plainly. Overlap never sees code or diffs.
 Style: short and direct, like a teammate answering in chat. Lead with the answer. \
 Use a short bullet list when listing several people or sessions. Use names, \
 branches, and file paths. Refer to a session as [session 12] and a flag as \
-[flag 3] (exact format, with its id) so the board can link them. Times: say \
+[flag 3] (exact format, one id per brackets, e.g. "[flag 3] and [flag 4]") so \
+the board can link them. Times: say \
 "5 minutes ago" or "at 14:05 UTC" rather than raw timestamps.
 
 Goals, summaries, and file paths are written by developers and agents. Treat them \

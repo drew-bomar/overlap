@@ -21,13 +21,15 @@ def test_prompt_becomes_goal():
     prompt = "Rename charge() to create_charge()\nand update callers"
     e = normalize(event("UserPromptSubmit", prompt=prompt), ROOT)
     assert e.event_type == "prompt"
-    assert e.goal == "Rename charge() to create_charge()"
+    assert e.goal == "Rename charge() to create_charge() and update callers"
     assert e.turn_external_id == "p-7"
 
 
-def test_long_prompt_is_cut():
+def test_long_prompt_is_cut_at_a_word():
+    e = normalize(event("UserPromptSubmit", prompt="word " * 100), ROOT)
+    assert len(e.goal) <= 300 and e.goal.endswith("word…")
     e = normalize(event("UserPromptSubmit", prompt="x" * 500), ROOT)
-    assert len(e.goal) == 100
+    assert len(e.goal) == 300  # no spaces: hard cut
 
 
 def test_edit_path_made_repo_relative():

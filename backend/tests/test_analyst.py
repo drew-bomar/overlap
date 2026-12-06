@@ -61,6 +61,7 @@ def test_mock_mode_explains_after_detection(client, engine):
     flagged_pair(client)
     (flag,) = db_rows(engine, ConflictFlag)
     assert flag.analyst == "mock"
+    assert flag.title == "Overlap in x.py"
     assert flag.explanation.startswith(
         'alice ("A") and bob ("B") are both editing x.py'
     )
@@ -72,13 +73,20 @@ def test_live_mode_uses_claudes_verdict(client, engine, live):
     live(
         reply={
             "severity": "high",
+            "title": "Totals calculation",
             "explanation": "Both rewrite totals. Alice lands first.",
+            "file_notes": [
+                {"path": "x.py", "note": "Totals; both change it."},
+                {"path": "made_up.py", "note": "not shared, dropped"},
+            ],
         }
     )
     flagged_pair(client)
     (flag,) = db_rows(engine, ConflictFlag)
     assert (flag.severity, flag.analyst) == ("high", settings.analyst_model)
     assert flag.explanation == "Both rewrite totals. Alice lands first."
+    assert flag.title == "Totals calculation"
+    assert flag.file_notes == {"x.py": "Totals; both change it."}
 
     (request,) = FakeClaude.calls
     assert request["model"] == settings.analyst_model
@@ -94,8 +102,13 @@ def test_live_mode_uses_claudes_verdict(client, engine, live):
     "fake",
     [
         {"error": anthropic.APIConnectionError(request=None)},
-        {"reply": {"severity": "high", "explanation": "x"}, "stop_reason": "refusal"},
-        {"reply": {"severity": "extreme", "explanation": "x"}},  # fails validation
+        {
+            "reply": {"severity": "high", "title": "t", "explanation": "x"},
+            "stop_reason": "refusal",
+        },
+        {
+            "reply": {"severity": "extreme", "title": "t", "explanation": "x"}
+        },  # fails validation
     ],
 )
 def test_live_failures_fall_back_to_mock(client, engine, live, fake):
@@ -108,7 +121,7 @@ def test_live_failures_fall_back_to_mock(client, engine, live, fake):
 
 def test_daily_cap_switches_to_mock(client, engine, live, monkeypatch):
     monkeypatch.setattr(settings, "analyst_daily_cap", 0)
-    live(reply={"severity": "high", "explanation": "x"})
+    live(reply={"severity": "high", "title": "t", "explanation": "x"})
     flagged_pair(client)
     assert FakeClaude.calls == []
     assert db_rows(engine, ConflictFlag)[0].analyst == "mock"
@@ -118,7 +131,7 @@ def test_verdict_is_published(client, live):
     from tests.test_overlap import edit_file, join_bob, start
     from tests.test_ingest import setup_org
 
-    live(reply={"severity": "low", "explanation": "Docs only."})
+    live(reply={"severity": "low", "title": "Docs", "explanation": "Docs only."})
     alice = setup_org(client)
     bob_client, bob = join_bob(client)
     a_git = start(client, alice, "A")

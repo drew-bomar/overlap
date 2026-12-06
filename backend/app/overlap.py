@@ -11,7 +11,7 @@ dismissed it). A closed pair can be flagged again if they overlap anew.
 """
 
 import re
-from datetime import datetime
+from datetime import datetime, timedelta, timezone
 
 from pydantic import BaseModel
 from sqlalchemy import select, text
@@ -27,6 +27,7 @@ LOW_RISK = re.compile(
     r"(^|/)docs?/|(^|/)(README|CHANGELOG)[^/]*$|\.(md|rst|txt)$", re.I
 )
 HIGH_FILE_COUNT = 3
+CLOSED_WINDOW = timedelta(days=7)  # how far back the Flags page's Closed tab looks
 
 
 class FlagSide(BaseModel):
@@ -36,6 +37,7 @@ class FlagSide(BaseModel):
     branch: str | None
     turn_id: int
     goal: str | None
+    summary: str | None  # the agent's one-line summary of that turn, once it finished
 
 
 class FlagOut(BaseModel):
@@ -43,7 +45,10 @@ class FlagOut(BaseModel):
     repo_id: int
     severity: str
     status: str
+    closed_reason: str | None  # dismissed / pushed / ended, once closed
+    title: str
     files: list[str]
+    file_notes: dict[str, str]  # path -> the analyst's note; may be missing paths
     explanation: str
     sides: list[FlagSide]  # always two: session_a then session_b
     landed_session_id: int | None  # the side that pushed first, once landed
@@ -61,6 +66,18 @@ def severity_for(files: list[str], same_branch: bool) -> str:
     if same_branch or len(code) >= HIGH_FILE_COUNT:
         return "high"
     return "medium"
+
+
+def default_title(files: list[str]) -> str:
+    """A title from file names, until the analyst names the work ("Overlap in cart.py")."""
+    names = [f.rsplit("/", 1)[-1] for f in files]
+    if len(names) == 1:
+        title = f"Overlap in {names[0]}"
+    elif len(names) == 2:
+        title = f"Overlap in {names[0]} and {names[1]}"
+    else:
+        title = f"Overlap in {names[0]} and {len(names) - 1} more files"
+    return title[:80]
 
 
 def explain(a: FlagSide, b: FlagSide, files: list[str]) -> str:
@@ -136,6 +153,7 @@ def flag_sides(db: Session, flag: ConflictFlag) -> list[FlagSide]:
                 branch=session.branch,
                 turn_id=turn_id,
                 goal=turn.goal if turn else None,
+                summary=turn.summary if turn else None,
             )
         )
     return sides
@@ -151,7 +169,10 @@ def flag_out(db: Session, flag: ConflictFlag) -> FlagOut:
         repo_id=repo_id,
         severity=flag.severity,
         status=flag.status,
+        closed_reason=flag.closed_reason,
+        title=flag.title or default_title(flag.files),
         files=flag.files,
+        file_notes=flag.file_notes or {},
         explanation=flag.explanation,
         sides=flag_sides(db, flag),
         landed_session_id=flag.landed_session_id,
@@ -212,6 +233,8 @@ def upsert_flag(
     flag.severity = severity
     sides = flag_sides(db, flag)
     flag.explanation = explain(sides[0], sides[1], files)
+    flag.title = default_title(files)
+    flag.file_notes = {}
     flag.analyst = "rules"  # until Stage 2 re-judges the new file set
     return flag, created
 
@@ -275,6 +298,28 @@ def open_flags(db: Session, org_id: int, repo_id: int | None = None) -> list[Fla
     return [flag_out(db, flag) for flag in db.scalars(query)]
 
 
+def closed_flags(
+    db: Session, org_id: int, repo_id: int | None = None, limit: int = 50
+) -> list[FlagOut]:
+    """Flags closed in the last week (the Flags page's Closed tab), newest first."""
+    since = datetime.now(timezone.utc) - CLOSED_WINDOW
+    query = (
+        select(ConflictFlag)
+        .join(AgentSession, AgentSession.id == ConflictFlag.session_a_id)
+        .join(Repo, Repo.id == AgentSession.repo_id)
+        .where(
+            Repo.org_id == org_id,
+            ConflictFlag.status == "closed",
+            ConflictFlag.updated_at >= since,
+        )
+        .order_by(ConflictFlag.updated_at.desc())
+        .limit(limit)
+    )
+    if repo_id is not None:
+        query = query.where(Repo.id == repo_id)
+    return [flag_out(db, flag) for flag in db.scalars(query)]
+
+
 def unclosed_flags_for(db: Session, session_ids: list[int]) -> list[ConflictFlag]:
     """Every open or landed flag that involves any of these sessions."""
     return list(
@@ -298,6 +343,7 @@ def on_push(db: Session, session: AgentSession) -> list[tuple[ConflictFlag, bool
             flag.landed_session_id = session.id
         elif flag.landed_session_id != session.id:
             flag.status = "closed"  # both sides have pushed; git resolves the rest
+            flag.closed_reason = "pushed"
         else:
             continue  # the same side pushed again
         changed.append((flag, False))
@@ -317,6 +363,7 @@ def on_sessions_ended(
         both_done = a.status == "ended" and b.status == "ended"
         if both_done or (flag.status == "landed" and waiting.status == "ended"):
             flag.status = "closed"
+            flag.closed_reason = "ended"
             changed.append((flag, False))
     return changed
 
@@ -326,6 +373,7 @@ def dismiss(db: Session, flag: ConflictFlag) -> list[tuple[ConflictFlag, bool]]:
     if flag.status == "closed":
         return []
     flag.status = "closed"
+    flag.closed_reason = "dismissed"
     return [(flag, False)]
 
 

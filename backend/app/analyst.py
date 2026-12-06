@@ -30,7 +30,7 @@ from app.models import (
     Turn,
     User,
 )
-from app.overlap import EDIT_KINDS, publish_flags
+from app.overlap import EDIT_KINDS, default_title, publish_flags
 
 log = logging.getLogger(__name__)
 
@@ -60,11 +60,19 @@ class FlagContext(BaseModel):
     b: SideContext
 
 
+class FileNote(BaseModel):
+    path: str
+    note: str
+
+
 class Verdict(BaseModel):
-    """What the analyst returns: a severity and a short explanation with a next step."""
+    """What the analyst returns: a severity, a short title, an explanation with a next
+    step, and a note per shared file."""
 
     severity: str = Field(pattern="^(low|medium|high)$")
+    title: str = Field(min_length=1, max_length=80)
     explanation: str
+    file_notes: list[FileNote] = []
 
 
 def side_context(db: Session, flag: ConflictFlag, session_id: int) -> SideContext:
@@ -145,6 +153,7 @@ def mock_verdict(ctx: FlagContext) -> Verdict:
         step = "Agree who lands first; the other should rebase onto it before pushing."
     return Verdict(
         severity=ctx.rule_severity,
+        title=default_title(ctx.shared_files),
         explanation=f"{doing(ctx.a)} and {doing(ctx.b)} are both editing {files} {where}. {step}",
     )
 
@@ -179,15 +188,35 @@ Write the explanation for the two developers: two or three plain sentences, at m
 60 words. Name both people and the shared files that matter, say why their work \
 collides (or why it probably doesn't), and end with one concrete next step naming who \
 should do it. If one side already pushed, the other side must pull or rebase. Do not \
-invent details that the data doesn't show."""
+invent details that the data doesn't show.
+
+Also return:
+- title: 2 to 5 words naming the shared area of work, like "Cart quantity handling" \
+or "Invoice retry logic". No people's names, no file extensions.
+- file_notes: one entry per shared file: what the file is and how the two changes \
+touch it, at most 12 words (for example "Cart implementation; both turns change \
+quantity handling.")."""
 
 VERDICT_SCHEMA = {
     "type": "object",
     "properties": {
         "severity": {"type": "string", "enum": ["low", "medium", "high"]},
+        "title": {"type": "string"},
         "explanation": {"type": "string"},
+        "file_notes": {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "properties": {
+                    "path": {"type": "string"},
+                    "note": {"type": "string"},
+                },
+                "required": ["path", "note"],
+                "additionalProperties": False,
+            },
+        },
     },
-    "required": ["severity", "explanation"],
+    "required": ["severity", "title", "explanation", "file_notes"],
     "additionalProperties": False,
 }
 
@@ -271,15 +300,18 @@ def analyze(db: Session, flag: ConflictFlag) -> bool:
         analyst = settings.analyst_model
     if verdict is None:
         verdict, analyst = mock_verdict(ctx), "mock"
-    if (flag.severity, flag.explanation, flag.analyst) == (
-        verdict.severity,
-        verdict.explanation,
-        analyst,
-    ):
+    # notes only for files actually shared, so a made-up path can't appear
+    notes = {n.path: n.note for n in verdict.file_notes if n.path in ctx.shared_files}
+    new = (verdict.severity, verdict.title, verdict.explanation, notes, analyst)
+    if (
+        flag.severity,
+        flag.title,
+        flag.explanation,
+        flag.file_notes,
+        flag.analyst,
+    ) == new:
         return False
-    flag.severity = verdict.severity
-    flag.explanation = verdict.explanation
-    flag.analyst = analyst
+    flag.severity, flag.title, flag.explanation, flag.file_notes, flag.analyst = new
     return True
 
 

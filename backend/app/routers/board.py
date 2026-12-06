@@ -22,7 +22,14 @@ from app.board import (
 )
 from app.deps import SESSION_COOKIE, DbSession, Member, user_for_login
 from app.models import AgentSession, Membership, Repo
-from app.overlap import FlagOut, dismiss, open_flags, org_flag, publish_flags
+from app.overlap import (
+    FlagOut,
+    closed_flags,
+    dismiss,
+    open_flags,
+    org_flag,
+    publish_flags,
+)
 from app.realtime import Connection, hub
 
 router = APIRouter(tags=["board"])
@@ -50,8 +57,17 @@ def get_board(org_id: int, member: Member, db: DbSession):
 
 
 @router.get("/api/orgs/{org_id}/flags", response_model=list[FlagOut])
-def list_flags(org_id: int, member: Member, db: DbSession, repo_id: int | None = None):
-    """Unclosed conflict flags for the Flags page, newest activity first."""
+def list_flags(
+    org_id: int,
+    member: Member,
+    db: DbSession,
+    repo_id: int | None = None,
+    closed: bool = False,
+):
+    """Conflict flags for the Flags page, newest activity first: unclosed ones, or
+    with closed=true the ones closed in the last week."""
+    if closed:
+        return closed_flags(db, org_id, repo_id)
     return open_flags(db, org_id, repo_id)
 
 

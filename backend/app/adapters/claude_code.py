@@ -18,15 +18,33 @@ TOOL_KINDS: dict[str, Kind] = {
 
 GIT_PUSH = re.compile(r"\bgit\s+push\b")
 MAX_TARGET = 500  # session_events.target is String(500)
-MAX_LABEL = 100  # fallback goal / summary length
+MAX_LABEL = 300  # goal / summary length (turns.goal and turns.summary are String(300))
 # first line only: enough to recognize the command without storing code from heredocs
 MAX_COMMAND = 200
 
 
 def first_line(text: Any, limit: int = MAX_LABEL) -> str | None:
+    """The first line of some text, cut to `limit` characters; None if empty."""
     if not isinstance(text, str) or not text.strip():
         return None
     return text.strip().splitlines()[0][:limit]
+
+
+def shorten(text: str, limit: int = MAX_LABEL) -> str:
+    """Cut text to `limit` characters at a word boundary, ending in an ellipsis."""
+    if len(text) <= limit:
+        return text
+    cut = text[: limit - 1].rsplit(" ", 1)[0] or text[: limit - 1]
+    return cut.rstrip(" ,.;:") + "…"
+
+
+def label(text: Any, whole: bool = False) -> str | None:
+    """A readable goal or summary: the first line (or the whole text with whitespace
+    collapsed, for prompts), shortened at a word boundary."""
+    if not isinstance(text, str) or not text.strip():
+        return None
+    text = " ".join(text.split()) if whole else text.strip().splitlines()[0].strip()
+    return shorten(text)
 
 
 def repo_relative(path: str, root: str | None) -> str | None:
@@ -77,7 +95,7 @@ def normalize(payload: dict[str, Any], root: str | None) -> NormalizedEvent | No
         case "SessionStart":
             return NormalizedEvent(**base, event_type="session_start")
         case "UserPromptSubmit":
-            goal = first_line(payload.get("prompt"))
+            goal = label(payload.get("prompt"), whole=True)
             return NormalizedEvent(**base, event_type="prompt", goal=goal)
         case "PreToolUse":
             fields = tool_fields(payload, root)
@@ -88,7 +106,7 @@ def normalize(payload: dict[str, Any], root: str | None) -> NormalizedEvent | No
             return NormalizedEvent(**base, event_type="tool_use", **fields)
         # StopFailure = the turn died on an error; it still ends the turn
         case "Stop" | "StopFailure":
-            summary = first_line(payload.get("last_assistant_message"))
+            summary = label(payload.get("last_assistant_message"))
             return NormalizedEvent(**base, event_type="stop", summary=summary)
         case "SessionEnd":
             return NormalizedEvent(**base, event_type="session_end")

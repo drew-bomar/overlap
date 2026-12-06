@@ -22,7 +22,9 @@ def upgrade() -> None:
     """Upgrade schema."""
     op.add_column(
         "conflict_flags",
-        sa.Column("analyst", sa.String(length=40), server_default="rules", nullable=False),
+        sa.Column(
+            "analyst", sa.String(length=40), server_default="rules", nullable=False
+        ),
     )
 
 

@@ -57,6 +57,7 @@ export type FlagSide = {
   branch: string | null;
   turn_id: number;
   goal: string | null;
+  summary: string | null; // the agent's one-line summary, once the turn finished
 };
 
 export type FlagInfo = {
@@ -64,7 +65,10 @@ export type FlagInfo = {
   repo_id: number;
   severity: Severity;
   status: "open" | "landed" | "closed";
+  closed_reason: "dismissed" | "pushed" | "ended" | null;
+  title: string;
   files: string[];
+  file_notes: Record<string, string>; // path -> the analyst's note (may be missing)
   explanation: string;
   sides: [FlagSide, FlagSide];
   landed_session_id: number | null; // the side that pushed first

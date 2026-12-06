@@ -203,3 +203,21 @@ def test_dismiss(client, engine):
     outsider = TestClient(app)
     register(outsider, "carol")
     assert outsider.post("/api/orgs/1/flags/1/dismiss").status_code == 404
+
+
+def test_closed_tab_lists_closed_flags_with_reason(client):
+    alice, a_git, bob_client, bob, b_git = flagged_pair(client)
+    assert client.get("/api/orgs/1/flags?closed=true").json() == []
+    client.post("/api/orgs/1/flags/1/dismiss")
+    (flag,) = client.get("/api/orgs/1/flags?closed=true").json()
+    assert (flag["status"], flag["closed_reason"]) == ("closed", "dismissed")
+    assert flag["title"] == "Overlap in x.py"
+    assert [s["summary"] for s in flag["sides"]] == [None, None]  # turns still running
+
+
+def test_both_pushed_reason(client):
+    alice, a_git, bob_client, bob, b_git = flagged_pair(client)
+    push(client, alice, a_git, "p-a")
+    push(bob_client, bob, b_git, "p-b")
+    (flag,) = client.get("/api/orgs/1/flags?closed=true").json()
+    assert flag["closed_reason"] == "pushed"

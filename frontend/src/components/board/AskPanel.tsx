@@ -61,6 +61,13 @@ const THINKING: [number, string][] = [
 ];
 
 const MAX_HISTORY = 20;
+const ASK_EVENT = "overlap:ask";
+
+// Open the Ask panel from anywhere and ask a question in a fresh chat
+// (e.g. the Flags page's "Ask about this flag").
+export function askOverlap(question: string) {
+  window.dispatchEvent(new CustomEvent(ASK_EVENT, { detail: question }));
+}
 
 export default function AskPanel() {
   const { orgId, repoId } = useBoard();
@@ -83,6 +90,20 @@ export default function AskPanel() {
     return () => window.removeEventListener("keydown", onKey);
   }, []);
 
+  // latest send() for the event listener below, without re-subscribing every render
+  const sendRef = useRef<(q: string, fresh?: boolean) => Promise<void>>(null);
+  useEffect(() => {
+    sendRef.current = send;
+  });
+  useEffect(() => {
+    function onAsk(e: Event) {
+      setOpen(true);
+      void sendRef.current?.((e as CustomEvent<string>).detail, true);
+    }
+    window.addEventListener(ASK_EVENT, onAsk);
+    return () => window.removeEventListener(ASK_EVENT, onAsk);
+  }, []);
+
   useEffect(() => {
     scroller.current?.scrollTo({
       top: scroller.current.scrollHeight,
@@ -90,15 +111,17 @@ export default function AskPanel() {
     });
   }, [messages, pending]);
 
-  async function send(question: string) {
+  async function send(question: string, fresh = false) {
     const q = question.trim();
     if (!q || pending) return;
-    const history = messages
-      .filter((m) => m.role !== "error")
-      .slice(-MAX_HISTORY)
-      .map((m) => ({ role: m.role, content: m.content }));
+    const history = fresh
+      ? []
+      : messages
+          .filter((m) => m.role !== "error")
+          .slice(-MAX_HISTORY)
+          .map((m) => ({ role: m.role, content: m.content }));
     setMessages((ms) => [
-      ...ms.filter((m) => m.role !== "error"),
+      ...(fresh ? [] : ms.filter((m) => m.role !== "error")),
       { role: "user", content: q },
     ]);
     setDraft("");

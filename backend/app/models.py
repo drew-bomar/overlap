@@ -217,7 +217,14 @@ class ConflictFlag(Base):
     explanation: Mapped[str] = mapped_column(Text)
     # who wrote severity + explanation: "rules" (Stage 1), "mock", or a Claude model id
     analyst: Mapped[str] = mapped_column(String(40), server_default="rules")
+    title: Mapped[str | None] = mapped_column(
+        String(80)
+    )  # e.g. "Cart quantity handling"
+    # {path: what the file is and how both changes touch it}, from the analyst
+    file_notes: Mapped[dict[str, str]] = mapped_column(JSONB, server_default="{}")
     status: Mapped[str] = mapped_column(String(10), server_default="open")
+    # why it closed: "dismissed", "pushed" (both sides), or "ended" (sessions over)
+    closed_reason: Mapped[str | None] = mapped_column(String(20))
     landed_session_id: Mapped[int | None] = mapped_column(
         ForeignKey("sessions.id", ondelete="SET NULL")
     )
