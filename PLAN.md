@@ -121,9 +121,9 @@ Each needs agent-side changes; warnings also risk breaking "observe, never steer
 - [ ] [C] `tasks` table + `turns.task_id`; nudges so agents call `report_goal` (tool description, SessionStart context, PreToolUse reminder when missing)
 - [ ] Line-level overlap: hook records edited line ranges (Edit tool old/new strings, `git diff -U0` hunks for Bash edits), never code
 
-### Phase 6 — Ask Overlap + visualization (creative) · Dec 5
-- [x] [C] Ask Overlap: `POST /api/orgs/{id}/ask`, Claude tool loop (list_sessions, get_session, list_flags, file_activity) scoped to the asker's org/repo, shares the analyst's daily cap, mock fallback
-- [x] [C] Ask panel (⌘J): suggestions, tool-step chips, `[session N]` / `[flag N]` links
+### Phase 6 — Ask Venn + visualization (creative) · Dec 5
+- [x] [C] Ask Venn (was Ask Overlap): `POST /api/orgs/{id}/ask`, Claude tool loop (list_sessions, get_session, list_flags, file_activity) scoped to the asker's org/repo, shares the analyst's daily cap, mock fallback
+- [x] [C] Ask panel (⌘J), assistant named Venn (animated mascot: blink, think, focus, happy): suggestions, tool-step chips, `[session N]` / `[flag N]` links
 - [x] [C] Agent visualization: team board + repo map (Phase 4)
 - [ ] Stretch: stream tool steps live (SSE)
 

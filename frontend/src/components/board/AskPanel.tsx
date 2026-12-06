@@ -5,7 +5,6 @@ import {
   FileSearch,
   Flag,
   ListTree,
-  MessageCircleQuestion,
   RotateCcw,
   SquareTerminal,
 } from "lucide-react";
@@ -14,6 +13,7 @@ import Link from "next/link";
 import { Fragment, useEffect, useRef, useState } from "react";
 
 import { useBoard } from "@/components/board/BoardProvider";
+import Venn, { type VennMood } from "@/components/board/Venn";
 import { Button } from "@/components/ui/button";
 import {
   Sheet,
@@ -62,10 +62,12 @@ const THINKING: [number, string][] = [
 
 const MAX_HISTORY = 20;
 const ASK_EVENT = "overlap:ask";
+// questions about conflicts get Venn's focused face while he works
+const CONFLICT_QUESTION = /flag|conflict|overlap|risk|clash|merge/i;
 
-// Open the Ask panel from anywhere and ask a question in a fresh chat
-// (e.g. the Flags page's "Ask about this flag").
-export function askOverlap(question: string) {
+// Open the Ask Venn panel from anywhere and ask a question in a fresh chat
+// (e.g. the Flags page's "Ask Venn about this flag").
+export function askVenn(question: string) {
   window.dispatchEvent(new CustomEvent(ASK_EVENT, { detail: question }));
 }
 
@@ -74,7 +76,9 @@ export default function AskPanel() {
   const [open, setOpen] = useState(false);
   const [messages, setMessages] = useState<Message[]>([]);
   const [draft, setDraft] = useState("");
-  const [pending, setPending] = useState(false);
+  const [pending, setPending] = useState<string | null>(null); // question in flight
+  const [happy, setHappy] = useState(false); // briefly, after an answer lands
+  const [greet, setGreet] = useState(0);
   const scroller = useRef<HTMLDivElement>(null);
   const input = useRef<HTMLTextAreaElement>(null);
 
@@ -105,6 +109,24 @@ export default function AskPanel() {
   }, []);
 
   useEffect(() => {
+    if (open) setGreet((g) => g + 1); // a double blink hello
+  }, [open]);
+
+  useEffect(() => {
+    if (!happy) return;
+    const t = setTimeout(() => setHappy(false), 1400);
+    return () => clearTimeout(t);
+  }, [happy]);
+
+  const mood: VennMood = pending
+    ? CONFLICT_QUESTION.test(pending)
+      ? "focused"
+      : "thinking"
+    : happy
+      ? "happy"
+      : "idle";
+
+  useEffect(() => {
     scroller.current?.scrollTo({
       top: scroller.current.scrollHeight,
       behavior: "smooth",
@@ -125,7 +147,7 @@ export default function AskPanel() {
       { role: "user", content: q },
     ]);
     setDraft("");
-    setPending(true);
+    setPending(q);
     try {
       const reply = await api<AskReply>(`/orgs/${orgId}/ask`, {
         method: "POST",
@@ -140,6 +162,7 @@ export default function AskPanel() {
           answeredBy: reply.answered_by,
         },
       ]);
+      setHappy(true);
     } catch (err) {
       setMessages((ms) => [
         ...ms.slice(0, -1),
@@ -147,7 +170,7 @@ export default function AskPanel() {
       ]);
       setDraft(q);
     } finally {
-      setPending(false);
+      setPending(null);
       input.current?.focus();
     }
   }
@@ -155,9 +178,9 @@ export default function AskPanel() {
   return (
     <Sheet open={open} onOpenChange={setOpen}>
       <SheetTrigger asChild>
-        <Button variant="outline" size="sm" className="gap-1.5">
-          <MessageCircleQuestion className="size-4 text-indigo-600" />
-          <span className="hidden sm:inline">Ask</span>
+        <Button variant="outline" size="sm" className="gap-1.5 pl-2">
+          <Venn size={34} mood={mood} className="-my-1" />
+          <span className="hidden sm:inline">Ask Venn</span>
           <kbd className="ml-1 hidden rounded border bg-muted px-1 font-mono text-[10px] text-muted-foreground lg:inline">
             ⌘J
           </kbd>
@@ -171,20 +194,23 @@ export default function AskPanel() {
           input.current?.focus();
         }}
       >
-        <div className="flex items-center gap-2 border-b px-4 py-3 pr-12">
-          <MessageCircleQuestion className="size-4 text-indigo-600" />
-          <SheetTitle className="text-sm font-semibold">Ask Overlap</SheetTitle>
-          <SheetDescription className="sr-only">
-            Ask questions about who is working on what. Answers come from the
-            live board.
-          </SheetDescription>
+        <div className="flex items-center gap-2.5 border-b px-4 py-3 pr-12">
+          <Venn size={30} mood={mood} greet={greet} />
+          <div className="min-w-0">
+            <SheetTitle className="text-sm leading-tight font-semibold">
+              Venn
+            </SheetTitle>
+            <SheetDescription className="text-xs leading-tight text-muted-foreground">
+              {pending ? "Looking into it…" : "Your team's overlap assistant"}
+            </SheetDescription>
+          </div>
           {messages.length > 0 && (
             <Button
               variant="ghost"
               size="sm"
               className="ml-auto h-7 gap-1 px-2 text-xs text-muted-foreground"
               onClick={() => setMessages([])}
-              disabled={pending}
+              disabled={!!pending}
             >
               <RotateCcw className="size-3" /> New chat
             </Button>
@@ -196,12 +222,14 @@ export default function AskPanel() {
           className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-4 py-4"
         >
           {messages.length === 0 && !pending && (
-            <EmptyState onPick={(q) => void send(q)} />
+            <EmptyState greet={greet} onPick={(q) => void send(q)} />
           )}
           {messages.map((m, i) => (
             <MessageView key={i} message={m} onRetry={send} />
           ))}
-          <AnimatePresence>{pending && <Thinking />}</AnimatePresence>
+          <AnimatePresence>
+            {pending && <Thinking mood={mood} />}
+          </AnimatePresence>
         </div>
 
         <form
@@ -224,7 +252,7 @@ export default function AskPanel() {
               }}
               rows={1}
               maxLength={2000}
-              placeholder="Ask about sessions, files, or flags…"
+              placeholder="Ask Venn about sessions, files, or flags…"
               aria-label="Your question"
               className="field-sizing-content max-h-32 min-h-6 flex-1 resize-none bg-transparent text-sm outline-none placeholder:text-muted-foreground"
             />
@@ -232,14 +260,14 @@ export default function AskPanel() {
               type="submit"
               size="icon"
               className="size-7 shrink-0 rounded-md bg-indigo-600 hover:bg-indigo-700"
-              disabled={!draft.trim() || pending}
+              disabled={!draft.trim() || !!pending}
               aria-label="Send"
             >
               <ArrowUp className="size-4" />
             </Button>
           </div>
           <p className="mt-1.5 px-1 text-[11px] text-muted-foreground">
-            Answers use session goals, summaries, and file activity. Overlap
+            Venn reads session goals, summaries, and file activity. Overlap
             never sees your code.
           </p>
         </form>
@@ -248,18 +276,27 @@ export default function AskPanel() {
   );
 }
 
-function EmptyState({ onPick }: { onPick: (q: string) => void }) {
+function EmptyState({
+  greet,
+  onPick,
+}: {
+  greet: number;
+  onPick: (q: string) => void;
+}) {
   return (
     <div className="my-auto flex flex-col items-center px-2 text-center">
-      <div className="mb-3 flex size-10 items-center justify-center rounded-full bg-indigo-50">
-        <MessageCircleQuestion className="size-5 text-indigo-600" />
-      </div>
-      <h3 className="text-sm font-semibold">What do you want to know?</h3>
-      <p className="mt-1 max-w-72 text-xs text-muted-foreground">
-        Ask about your team&apos;s agent sessions. Claude looks up the live
-        board to answer.
+      <Venn size={92} greet={greet} title="Venn" className="mb-4" />
+      <h3 className="text-lg font-semibold tracking-tight">
+        Hi, I&apos;m Venn.
+      </h3>
+      <p className="mt-1.5 max-w-72 text-sm leading-6 text-muted-foreground">
+        I keep an eye on your team&apos;s agent sessions. Ask me who&apos;s
+        working on what, where work overlaps, or what to check before you push.
       </p>
-      <div className="mt-5 flex w-full flex-col gap-2">
+      <p className="mt-6 mb-2 self-start text-xs font-medium text-muted-foreground">
+        Try asking
+      </p>
+      <div className="flex w-full flex-col gap-2">
         {SUGGESTIONS.map((q) => (
           <button
             key={q}
@@ -274,7 +311,7 @@ function EmptyState({ onPick }: { onPick: (q: string) => void }) {
   );
 }
 
-function Thinking() {
+function Thinking({ mood }: { mood: VennMood }) {
   const [i, setI] = useState(0);
   useEffect(() => {
     const timers = THINKING.slice(1).map(([at], n) =>
@@ -287,19 +324,10 @@ function Thinking() {
       initial={{ opacity: 0, y: 4 }}
       animate={{ opacity: 1, y: 0 }}
       exit={{ opacity: 0 }}
-      className="flex items-center gap-2 text-sm text-muted-foreground"
+      className="flex items-center gap-2.5 text-sm text-muted-foreground"
       role="status"
     >
-      <span className="flex gap-1">
-        {[0, 1, 2].map((d) => (
-          <motion.span
-            key={d}
-            className="size-1.5 rounded-full bg-indigo-400"
-            animate={{ opacity: [0.3, 1, 0.3] }}
-            transition={{ duration: 1, repeat: Infinity, delay: d * 0.15 }}
-          />
-        ))}
-      </span>
+      <Venn size={28} mood={mood} />
       <AnimatePresence mode="wait">
         <motion.span
           key={i}
@@ -350,30 +378,33 @@ function MessageView({
     <motion.div
       initial={{ opacity: 0, y: 4 }}
       animate={{ opacity: 1, y: 0 }}
-      className="mr-4 flex flex-col gap-2"
+      className="mr-2 flex gap-2.5"
     >
-      {message.steps.length > 0 && (
-        <div className="flex flex-wrap gap-1.5">
-          {message.steps.map((s, i) => {
-            const Icon = STEP_ICON[s.tool] ?? ListTree;
-            return (
-              <span
-                key={i}
-                className="inline-flex max-w-full items-center gap-1 rounded-md bg-muted px-1.5 py-0.5 text-[11px] text-muted-foreground"
-              >
-                <Icon className="size-3 shrink-0" />
-                <span className="truncate">{s.label}</span>
-              </span>
-            );
-          })}
-        </div>
-      )}
-      <Answer text={message.content} />
-      {message.answeredBy === "mock" && (
-        <p className="text-[11px] text-muted-foreground">
-          Rule-based summary (no AI call)
-        </p>
-      )}
+      <Venn size={28} still className="mt-0.5" />
+      <div className="flex min-w-0 flex-1 flex-col gap-2">
+        {message.steps.length > 0 && (
+          <div className="flex flex-wrap gap-1.5">
+            {message.steps.map((s, i) => {
+              const Icon = STEP_ICON[s.tool] ?? ListTree;
+              return (
+                <span
+                  key={i}
+                  className="inline-flex max-w-full items-center gap-1 rounded-md bg-muted px-1.5 py-0.5 text-[11px] text-muted-foreground"
+                >
+                  <Icon className="size-3 shrink-0" />
+                  <span className="truncate">{s.label}</span>
+                </span>
+              );
+            })}
+          </div>
+        )}
+        <Answer text={message.content} />
+        {message.answeredBy === "mock" && (
+          <p className="text-[11px] text-muted-foreground">
+            Rule-based summary (no AI call)
+          </p>
+        )}
+      </div>
     </motion.div>
   );
 }

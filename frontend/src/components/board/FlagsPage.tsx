@@ -7,7 +7,6 @@ import {
   File,
   GitBranch,
   History,
-  MessageCircleQuestion,
   Sparkles,
   TriangleAlert,
   Upload,
@@ -21,8 +20,9 @@ import { Fragment, useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
 
 import ActivityPill from "@/components/board/ActivityPill";
-import { askOverlap } from "@/components/board/AskPanel";
+import { askVenn } from "@/components/board/AskPanel";
 import { useBoard, useNow } from "@/components/board/BoardProvider";
+import Venn from "@/components/board/Venn";
 import SeverityBadge, {
   SEVERITY_STYLE,
 } from "@/components/board/SeverityBadge";
@@ -474,13 +474,13 @@ function FlagDetail({ flag, now }: { flag: FlagInfo; now: number }) {
           size="lg"
           className="gap-2"
           onClick={() =>
-            askOverlap(
+            askVenn(
               `Tell me about [flag ${flag.id}] (${flag.title}). What is each person doing, how risky is it, and what should we do next?`,
             )
           }
         >
-          <MessageCircleQuestion className="size-4 text-indigo-600" />
-          Ask about this flag
+          <Venn size={30} still />
+          Ask Venn about this flag
         </Button>
       </div>
     </motion.article>
