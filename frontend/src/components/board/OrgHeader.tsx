@@ -74,10 +74,10 @@ export default function OrgHeader() {
 
   return (
     <header className="sticky top-0 z-30 border-b bg-background/95 backdrop-blur">
-      <div className="flex h-14 items-center gap-3 px-4 md:px-6">
+      <div className="flex h-14 items-center gap-2 px-3 sm:gap-3 sm:px-4 md:px-6">
         <Link href="/" className="flex shrink-0 items-center gap-2">
           <Logo />
-          <span className="text-[15px] font-semibold tracking-tight">
+          <span className="hidden text-[15px] font-semibold tracking-tight sm:inline">
             Overlap
           </span>
         </Link>
@@ -88,7 +88,7 @@ export default function OrgHeader() {
             <Button
               variant="outline"
               size="sm"
-              className="max-w-56 gap-2 font-medium"
+              className="max-w-36 min-w-0 shrink gap-2 font-medium sm:max-w-56"
             >
               <FolderGit2 className="size-4 text-muted-foreground" />
               <span className="truncate">
@@ -145,7 +145,7 @@ export default function OrgHeader() {
           ))}
         </nav>
 
-        <div className="ml-auto flex items-center gap-4 text-sm">
+        <div className="ml-auto flex items-center gap-2 text-sm sm:gap-4">
           <AskPanel />
           <span className="flex items-center gap-2" title={`Board ${status}`}>
             <span className="relative flex size-2">
