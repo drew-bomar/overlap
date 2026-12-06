@@ -10,8 +10,9 @@ import { cn } from "@/lib/utils";
 //   thinking  eyes drift side to side
 //   focused   eyes narrow, mouth goes neutral (looking into a conflict)
 //   happy     closed, smiling eyes (an answer just arrived)
+//   closed    eyes shut, still smiling (not peeking while you type a password)
 // `greet` changing triggers a double blink. Only the face moves; the circles never do.
-export type VennMood = "idle" | "thinking" | "focused" | "happy";
+export type VennMood = "idle" | "thinking" | "focused" | "happy" | "closed";
 
 const INDIGO = "#5047dc";
 const GREEN = "#3caf68";
@@ -56,7 +57,7 @@ export default function Venn({
 
   // idle blinking at random intervals
   useEffect(() => {
-    if (reduce || still || mood === "happy") return;
+    if (reduce || still || mood === "happy" || mood === "closed") return;
     let timer: ReturnType<typeof setTimeout>;
     const schedule = () => {
       timer = setTimeout(
@@ -83,7 +84,7 @@ export default function Venn({
     }
   }
 
-  const squint = mood === "focused" ? 0.7 : 1;
+  const squint = mood === "closed" ? 0.12 : mood === "focused" ? 0.7 : 1;
   const blink = double
     ? [squint, 0.1, squint, 0.1, squint]
     : [squint, 0.1, squint];
@@ -154,10 +155,14 @@ export default function Venn({
               initial={{ scaleY: squint, scale: 1 }}
               animate={{
                 scaleY: blinks > 0 && !reduce ? blink : squint,
-                scale: hover && mood !== "focused" ? 1.12 : 1,
+                scale:
+                  hover && mood !== "focused" && mood !== "closed" ? 1.12 : 1,
               }}
               transition={{
-                scaleY: { duration: double ? 0.5 : 0.22, ease: "easeInOut" },
+                scaleY: {
+                  duration: blinks > 0 ? (double ? 0.5 : 0.22) : 0.18,
+                  ease: "easeInOut",
+                },
                 scale: { duration: 0.2 },
               }}
             />

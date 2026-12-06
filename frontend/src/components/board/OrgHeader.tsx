@@ -5,6 +5,7 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 
 import AskPanel from "@/components/board/AskPanel";
+import Logo from "@/components/Logo";
 import { useBoard } from "@/components/board/BoardProvider";
 import { Button } from "@/components/ui/button";
 import {
@@ -18,19 +19,6 @@ import {
 import { api } from "@/lib/api";
 import { involves, repoName } from "@/lib/board";
 import { cn } from "@/lib/utils";
-
-export function Logo({ className }: { className?: string }) {
-  return (
-    <svg
-      viewBox="0 0 34 22"
-      className={cn("h-5 w-auto", className)}
-      aria-hidden
-    >
-      <circle cx="11" cy="11" r="10" fill="#4f46e5" />
-      <circle cx="23" cy="11" r="10" fill="#16a34a" fillOpacity="0.85" />
-    </svg>
-  );
-}
 
 const STATUS_STYLE = {
   live: { dot: "bg-green-500", label: "Live" },

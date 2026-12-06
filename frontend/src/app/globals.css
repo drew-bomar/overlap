@@ -48,16 +48,6 @@
   --radius-4xl: calc(var(--radius) * 2.6);
 }
 
-/* shared form styles for the account and settings pages */
-@layer components {
-  .field {
-    @apply rounded-md border border-input bg-transparent px-3 py-2 text-sm outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50;
-  }
-  .btn {
-    @apply inline-flex items-center justify-center rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground transition-colors hover:bg-primary/90 disabled:opacity-50;
-  }
-}
-
 :root {
   --background: oklch(1 0 0);
   --foreground: oklch(0.145 0 0);
