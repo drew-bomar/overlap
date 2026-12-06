@@ -51,11 +51,13 @@ const STEP_ICON: Record<string, typeof Flag> = {
   file_activity: FileSearch,
 };
 
-const THINKING = [
-  "Reading the board…",
-  "Checking sessions…",
-  "Looking for overlaps…",
-  "Writing an answer…",
+// shown in order while waiting, then the last one holds (a typical answer takes
+// 5-15s: a round or two of lookups, then writing)
+const THINKING: [number, string][] = [
+  [0, "Reading your question…"],
+  [1500, "Looking up the board…"],
+  [5000, "Checking sessions and flags…"],
+  [9000, "Putting the answer together…"],
 ];
 
 const MAX_HISTORY = 20;
@@ -252,8 +254,10 @@ function EmptyState({ onPick }: { onPick: (q: string) => void }) {
 function Thinking() {
   const [i, setI] = useState(0);
   useEffect(() => {
-    const t = setInterval(() => setI((n) => (n + 1) % THINKING.length), 1800);
-    return () => clearInterval(t);
+    const timers = THINKING.slice(1).map(([at], n) =>
+      setTimeout(() => setI(n + 1), at),
+    );
+    return () => timers.forEach(clearTimeout);
   }, []);
   return (
     <motion.div
@@ -281,7 +285,7 @@ function Thinking() {
           exit={{ opacity: 0, y: -3 }}
           transition={{ duration: 0.2 }}
         >
-          {THINKING[i]}
+          {THINKING[i][1]}
         </motion.span>
       </AnimatePresence>
     </motion.div>
