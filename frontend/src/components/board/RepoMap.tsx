@@ -64,7 +64,7 @@ export default function RepoMap({
     .sort((a, b) => b.active - a.active);
 
   return (
-    <div className="columns-1 gap-4 sm:columns-2 2xl:columns-3">
+    <div className="columns-1 gap-4 sm:columns-2 lg:columns-1 xl:columns-2 2xl:columns-3">
       {ranked.map(({ node, active }) => (
         <FolderPanel
           key={node.path || "(root)"}
@@ -193,7 +193,7 @@ function DirContents({
             type="button"
             onClick={() => setShowAll(true)}
             className="w-full rounded-md px-2 py-1 text-left text-xs text-muted-foreground hover:bg-muted"
-            style={{ paddingLeft: 8 + depth * 16 }}
+            style={{ paddingLeft: 8 + Math.min(depth, 4) * 16 }}
           >
             Show {hidden} more {hidden === 1 ? "file" : "files"}
           </button>
@@ -224,7 +224,7 @@ function SubDir({
         type="button"
         onClick={() => setToggled(!open)}
         className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm hover:bg-muted/60"
-        style={{ paddingLeft: 8 + depth * 16 }}
+        style={{ paddingLeft: 8 + Math.min(depth, 4) * 16 }}
         aria-expanded={open}
       >
         <ChevronRight
@@ -234,7 +234,9 @@ function SubDir({
           )}
         />
         <Folder className="size-4 text-muted-foreground" />
-        <span className="flex-1 truncate font-medium">{node.name}/</span>
+        <span className="min-w-0 flex-1 truncate font-medium" title={node.path}>
+          {node.name}/
+        </span>
         {active > 0 && <span className="size-1.5 rounded-full bg-indigo-500" />}
         <span className="text-xs tabular-nums text-muted-foreground">
           {node.fileCount}
@@ -288,7 +290,7 @@ function FileRow({
         !mark && !selected && "text-muted-foreground",
       )}
       style={{
-        paddingLeft: 8 + depth * 16,
+        paddingLeft: 8 + Math.min(depth, 4) * 16,
         ...(live && !selected
           ? {
               backgroundColor: tint(live.color, "14"),
@@ -299,7 +301,11 @@ function FileRow({
     >
       <File className="size-4 shrink-0 opacity-60" />
       <span
-        className={cn("flex-1 truncate", mark && "font-medium text-foreground")}
+        title={node.path}
+        className={cn(
+          "min-w-0 flex-1 truncate",
+          mark && "font-medium text-foreground",
+        )}
       >
         {node.name}
       </span>
@@ -309,7 +315,7 @@ function FileRow({
           <TooltipTrigger asChild>
             <Link
               href={`/orgs/${orgId}/flags?flag=${worst.id}`}
-              className="shrink-0 rounded p-0.5 hover:bg-background"
+              className="inline-flex size-10 shrink-0 items-center justify-center rounded p-0.5 hover:bg-background sm:size-auto"
               aria-label="Open conflict flag"
             >
               <TriangleAlert

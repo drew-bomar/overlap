@@ -125,7 +125,7 @@ export default function Venn({
       <motion.g
         animate={drift}
         transition={
-          mood === "thinking"
+          mood === "thinking" && !reduce
             ? { duration: 2.4, repeat: Infinity, ease: "easeInOut" }
             : { duration: 0.3 }
         }
@@ -156,7 +156,9 @@ export default function Venn({
               animate={{
                 scaleY: blinks > 0 && !reduce ? blink : squint,
                 scale:
-                  hover && mood !== "focused" && mood !== "closed" ? 1.12 : 1,
+                  hover && !reduce && mood !== "focused" && mood !== "closed"
+                    ? 1.12
+                    : 1,
               }}
               transition={{
                 scaleY: {

@@ -10,10 +10,11 @@ export class ApiError extends Error {
 // Every call goes to /api/*, which next.config.ts forwards to FastAPI.
 export async function api<T>(
   path: string,
-  options: { method?: string; body?: unknown } = {},
+  options: { method?: string; body?: unknown; signal?: AbortSignal } = {},
 ): Promise<T> {
   const res = await fetch(`/api${path}`, {
     method: options.method ?? "GET",
+    signal: options.signal,
     headers:
       options.body === undefined ? {} : { "Content-Type": "application/json" },
     body: options.body === undefined ? undefined : JSON.stringify(options.body),
@@ -49,6 +50,15 @@ export function loginUrl(): string {
 
 export function nextPath(): string {
   const next = new URLSearchParams(window.location.search).get("next");
-  // only same-site paths, never "//evil.com"
-  return next && next.startsWith("/") && !next.startsWith("//") ? next : "/";
+  // URL parsing also catches backslashes and control characters that browsers
+  // normalize into an external host, e.g. /\\example.com.
+  if (!next?.startsWith("/")) return "/";
+  try {
+    const target = new URL(next, window.location.origin);
+    return target.origin === window.location.origin
+      ? target.pathname + target.search + target.hash
+      : "/";
+  } catch {
+    return "/";
+  }
 }

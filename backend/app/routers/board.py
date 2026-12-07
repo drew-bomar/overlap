@@ -26,6 +26,7 @@ from app.overlap import (
     FlagOut,
     closed_flags,
     dismiss,
+    flag_out,
     open_flags,
     org_flag,
     publish_flags,
@@ -80,6 +81,15 @@ def dismiss_flag(org_id: int, flag_id: int, member: Member, db: DbSession):
     changed = dismiss(db, flag)
     db.commit()
     publish_flags(db, changed)
+
+
+@router.get("/api/orgs/{org_id}/flags/{flag_id}", response_model=FlagOut)
+def get_flag(org_id: int, flag_id: int, member: Member, db: DbSession):
+    """Resolve a deep link, including closed flags outside the history window."""
+    flag = org_flag(db, org_id, flag_id)
+    if flag is None:
+        raise HTTPException(404, "Flag not found")
+    return flag_out(db, flag)
 
 
 @router.get("/api/orgs/{org_id}/sessions", response_model=list[SessionCard])
@@ -154,10 +164,10 @@ async def board_socket(
     Pushes every publish() for that org until the browser leaves. If it falls too far
     behind it is closed with 4408 and should reconnect and reload the snapshot.
     """
-    await websocket.accept()
     # the lookup is blocking database work; keep it off the event loop
     denied = await asyncio.to_thread(check_socket_access, db, org_id, token)
     if denied:
+        await websocket.accept()
         await websocket.close(code=denied)
         return
 
@@ -172,6 +182,8 @@ async def board_socket(
         too_slow = True
 
     try:
+        # Subscribe before the client starts its snapshot request on open.
+        await websocket.accept()
         # run sending and close-watching side by side; whichever ends first stops both
         async with anyio.create_task_group() as tasks:
 

@@ -324,11 +324,14 @@ def unclosed_flags_for(db: Session, session_ids: list[int]) -> list[ConflictFlag
     """Every open or landed flag that involves any of these sessions."""
     return list(
         db.scalars(
-            select(ConflictFlag).where(
+            select(ConflictFlag)
+            .where(
                 ConflictFlag.status != "closed",
                 (ConflictFlag.session_a_id.in_(session_ids))
                 | (ConflictFlag.session_b_id.in_(session_ids)),
             )
+            .order_by(ConflictFlag.id)
+            .with_for_update()
         )
     )
 
@@ -370,6 +373,7 @@ def on_sessions_ended(
 
 def dismiss(db: Session, flag: ConflictFlag) -> list[tuple[ConflictFlag, bool]]:
     """Someone on the team says this overlap is fine. Does not commit."""
+    db.refresh(flag, with_for_update=True)
     if flag.status == "closed":
         return []
     flag.status = "closed"

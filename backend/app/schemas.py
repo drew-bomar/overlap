@@ -16,8 +16,8 @@ class GitContext(BaseModel):
     """Facts that only the developer's machine knows. The hook script fills these in."""
 
     remote: str | None = None
-    branch: str | None = None
-    base_commit: str | None = None
+    branch: str | None = Field(None, max_length=255)
+    base_commit: str | None = Field(None, max_length=64)
     root: str | None = None
     # repo-relative files a Bash command wrote to (the hook brackets each Bash call)
     changed_files: list[str] = Field(default_factory=list, max_length=50)
@@ -36,10 +36,10 @@ class IngestRequest(BaseModel):
 class NormalizedEvent(BaseModel):
     """The contract: every agent's raw hook JSON becomes this shape."""
 
-    external_session_id: str
+    external_session_id: str = Field(min_length=1, max_length=100)
     event_type: EventType
-    turn_external_id: str | None = None
-    tool_use_id: str | None = None
+    turn_external_id: str | None = Field(None, max_length=100)
+    tool_use_id: str | None = Field(None, max_length=100)
     kind: Kind | None = None
     target: str | None = None
     goal: str | None = None

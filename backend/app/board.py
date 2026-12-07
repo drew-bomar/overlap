@@ -162,9 +162,29 @@ def build_cards(
     }
 
     turns: dict[int, list[Turn]] = {i: [] for i in ids}
-    for turn in db.scalars(
-        select(Turn).where(Turn.session_id.in_(ids)).order_by(Turn.id.desc())
-    ):
+    counts = dict(
+        db.execute(
+            select(Turn.session_id, func.count())
+            .where(Turn.session_id.in_(ids))
+            .group_by(Turn.session_id)
+        ).all()
+    )
+    turn_query = select(Turn).where(Turn.session_id.in_(ids))
+    if turn_limit is not None:
+        ranked = (
+            select(
+                Turn.id,
+                func.row_number()
+                .over(partition_by=Turn.session_id, order_by=Turn.id.desc())
+                .label("position"),
+            )
+            .where(Turn.session_id.in_(ids))
+            .subquery()
+        )
+        turn_query = turn_query.join(ranked, ranked.c.id == Turn.id).where(
+            ranked.c.position <= turn_limit
+        )
+    for turn in db.scalars(turn_query.order_by(Turn.id.desc())):
         turns[turn.session_id].append(turn)
 
     # DISTINCT ON (Postgres): only the newest tool event of each session
@@ -225,7 +245,7 @@ def build_cards(
                 activity=activity_of(s, latest_id, last_event.get(s.id)),
                 started_at=s.started_at,
                 last_event_at=s.last_event_at,
-                turn_count=len(turns[s.id]),
+                turn_count=counts.get(s.id, 0),
                 turns=[
                     TurnOut(
                         id=t.id,

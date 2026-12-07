@@ -81,6 +81,7 @@ export type BoardMessage = { seq: number; org_id: number } & (
   | { type: "session.updated"; data: SessionCard }
   | { type: "event.created"; data: EventInfo }
   | { type: "repo.files"; data: { repo_id: number } }
+  | { type: "repos.updated"; data: { repo_id: number } }
   | { type: "flag.created" | "flag.updated"; data: FlagInfo }
 );
 

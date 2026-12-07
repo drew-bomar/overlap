@@ -5,6 +5,7 @@ import { Suspense } from "react";
 import "./globals.css";
 
 import NavBar from "@/components/NavBar";
+import MotionPreferences from "@/components/MotionPreferences";
 import { Toaster } from "@/components/ui/sonner";
 import { TooltipProvider } from "@/components/ui/tooltip";
 
@@ -30,13 +31,15 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
       className={`${geistSans.variable} ${geistMono.variable} h-full antialiased`}
     >
       <body className="min-h-full flex flex-col">
-        <TooltipProvider delayDuration={200}>
-          <Suspense fallback={null}>
-            <NavBar />
-          </Suspense>
-          {children}
-          <Toaster theme="light" position="bottom-right" visibleToasts={3} />
-        </TooltipProvider>
+        <MotionPreferences>
+          <TooltipProvider delayDuration={200}>
+            <Suspense fallback={null}>
+              <NavBar />
+            </Suspense>
+            {children}
+            <Toaster theme="light" position="bottom-right" visibleToasts={3} />
+          </TooltipProvider>
+        </MotionPreferences>
       </body>
     </html>
   );

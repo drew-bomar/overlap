@@ -293,6 +293,8 @@ def live_verdict(ctx: FlagContext) -> Verdict | None:
 
 def analyze(db: Session, flag: ConflictFlag) -> bool:
     """Judge one flag and store the verdict. Returns True if the flag changed."""
+    flag_id = flag.id
+    version = (flag.updated_at, list(flag.files), flag.turn_a_id, flag.turn_b_id)
     ctx = flag_context(db, flag)
     verdict, analyst = None, "mock"
     if settings.analyst_mode == "live" and claim_live_call(db):
@@ -300,6 +302,22 @@ def analyze(db: Session, flag: ConflictFlag) -> bool:
         analyst = settings.analyst_model
     if verdict is None:
         verdict, analyst = mock_verdict(ctx), "mock"
+    # Lock only while saving; the network call may outlive edits or a dismissal.
+    current = db.scalar(
+        select(ConflictFlag)
+        .where(ConflictFlag.id == flag_id)
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    )
+    if current is None or current.status == "closed":
+        return False
+    if (
+        current.updated_at,
+        current.files,
+        current.turn_a_id,
+        current.turn_b_id,
+    ) != version:
+        return False
     # notes only for files actually shared, so a made-up path can't appear
     notes = {n.path: n.note for n in verdict.file_notes if n.path in ctx.shared_files}
     new = (verdict.severity, verdict.title, verdict.explanation, notes, analyst)
@@ -328,6 +346,8 @@ def analyze_flags(flag_ids: list[int], bind: Engine) -> None:
                 flag = db.get(ConflictFlag, flag_id)
                 if flag and flag.status != "closed" and analyze(db, flag):
                     changed.append((flag, False))
+                # Release this flag's lock before another potentially slow API call.
+                db.commit()
             db.commit()
             publish_flags(db, changed)
     except Exception:

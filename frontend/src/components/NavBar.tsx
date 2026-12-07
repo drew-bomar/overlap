@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
+import { toast } from "sonner";
 
 import Logo from "@/components/Logo";
 import { api, type User } from "@/lib/api";
@@ -13,15 +14,33 @@ export default function NavBar() {
   const [user, setUser] = useState<User | null>(null);
 
   useEffect(() => {
-    api<User>("/auth/me")
-      .then(setUser)
-      .catch(() => setUser(null));
+    const controller = new AbortController();
+    const loggedOut = () => {
+      controller.abort();
+      setUser(null);
+    };
+    window.addEventListener("overlap:logout", loggedOut);
+    api<User>("/auth/me", { signal: controller.signal })
+      .then((me) => {
+        if (!controller.signal.aborted) setUser(me);
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) setUser(null);
+      });
+    return () => {
+      controller.abort();
+      window.removeEventListener("overlap:logout", loggedOut);
+    };
   }, []);
 
   async function logout() {
-    await api("/auth/logout", { method: "POST" });
-    setUser(null);
-    router.push("/login");
+    try {
+      await api("/auth/logout", { method: "POST" });
+      window.dispatchEvent(new Event("overlap:logout"));
+      router.replace("/login");
+    } catch (err) {
+      toast.error((err as Error).message);
+    }
   }
 
   // org pages have their own header (OrgHeader) with repo picker and tabs
@@ -40,7 +59,12 @@ export default function NavBar() {
           <span className="flex size-7 items-center justify-center rounded-full bg-muted text-xs font-semibold uppercase">
             {user.display_name.slice(0, 1)}
           </span>
-          <span className="hidden sm:inline">{user.display_name}</span>
+          <span
+            className="hidden max-w-48 truncate sm:inline"
+            title={user.display_name}
+          >
+            {user.display_name}
+          </span>
           <button
             type="button"
             onClick={logout}

@@ -58,8 +58,12 @@ def repo_relative(path: str, root: str | None) -> str | None:
 
 
 def tool_fields(payload: dict[str, Any], root: str | None) -> dict[str, Any]:
+    """Extract tool metadata, ignoring malformed optional input fields."""
     tool_input = payload.get("tool_input") or {}
-    kind = TOOL_KINDS.get(payload.get("tool_name", ""), "other")
+    if not isinstance(tool_input, dict):
+        tool_input = {}
+    name = payload.get("tool_name")
+    kind = TOOL_KINDS.get(name, "other") if isinstance(name, str) else "other"
     target = None
 
     if kind == "bash":
@@ -76,7 +80,7 @@ def tool_fields(payload: dict[str, Any], root: str | None) -> dict[str, Any]:
 
     return {
         "kind": kind,
-        "target": target[:MAX_TARGET] if target else None,
+        "target": target[:MAX_TARGET] if isinstance(target, str) else None,
         "tool_use_id": payload.get("tool_use_id"),
     }
 

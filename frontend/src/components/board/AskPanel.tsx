@@ -23,6 +23,7 @@ import {
   SheetTrigger,
 } from "@/components/ui/sheet";
 import { api } from "@/lib/api";
+import { chatHistory } from "@/lib/chat";
 import { cn } from "@/lib/utils";
 
 type Step = { tool: string; label: string };
@@ -60,7 +61,6 @@ const THINKING: [number, string][] = [
   [9000, "Putting the answer together…"],
 ];
 
-const MAX_HISTORY = 20;
 const ASK_EVENT = "overlap:ask";
 // questions about conflicts get Venn's focused face while he works
 const CONFLICT_QUESTION = /flag|conflict|overlap|risk|clash|merge/i;
@@ -81,6 +81,34 @@ export default function AskPanel() {
   const [greet, setGreet] = useState(0);
   const scroller = useRef<HTMLDivElement>(null);
   const input = useRef<HTMLTextAreaElement>(null);
+  const sheet = useRef<HTMLDivElement>(null);
+  const request = useRef<AbortController | null>(null);
+
+  useEffect(() => () => request.current?.abort(), []);
+
+  useEffect(() => {
+    const close = () => setOpen(false);
+    window.addEventListener("overlap:close-ask", close);
+    return () => window.removeEventListener("overlap:close-ask", close);
+  }, []);
+
+  // Keep the composer above a phone's on-screen keyboard.
+  useEffect(() => {
+    if (!open || !window.visualViewport) return;
+    const viewport = window.visualViewport;
+    const resize = () => {
+      if (!sheet.current) return;
+      sheet.current.style.height = `${viewport.height}px`;
+      sheet.current.style.top = `${viewport.offsetTop}px`;
+    };
+    resize();
+    viewport.addEventListener("resize", resize);
+    viewport.addEventListener("scroll", resize);
+    return () => {
+      viewport.removeEventListener("resize", resize);
+      viewport.removeEventListener("scroll", resize);
+    };
+  }, [open]);
 
   // ⌘J / Ctrl+J toggles the panel from anywhere in the org
   useEffect(() => {
@@ -129,19 +157,19 @@ export default function AskPanel() {
   useEffect(() => {
     scroller.current?.scrollTo({
       top: scroller.current.scrollHeight,
-      behavior: "smooth",
+      behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches
+        ? "instant"
+        : "smooth",
     });
   }, [messages, pending]);
 
   async function send(question: string, fresh = false) {
     const q = question.trim();
-    if (!q || pending) return;
-    const history = fresh
-      ? []
-      : messages
-          .filter((m) => m.role !== "error")
-          .slice(-MAX_HISTORY)
-          .map((m) => ({ role: m.role, content: m.content }));
+    if (!q || (request.current && !fresh)) return;
+    request.current?.abort();
+    const controller = new AbortController();
+    request.current = controller;
+    const history = fresh ? [] : chatHistory(messages);
     setMessages((ms) => [
       ...(fresh ? [] : ms.filter((m) => m.role !== "error")),
       { role: "user", content: q },
@@ -152,7 +180,9 @@ export default function AskPanel() {
       const reply = await api<AskReply>(`/orgs/${orgId}/ask`, {
         method: "POST",
         body: { question: q, history, repo_id: repoId },
+        signal: controller.signal,
       });
+      if (controller.signal.aborted) return;
       setMessages((ms) => [
         ...ms,
         {
@@ -164,21 +194,29 @@ export default function AskPanel() {
       ]);
       setHappy(true);
     } catch (err) {
+      if (controller.signal.aborted) return;
       setMessages((ms) => [
         ...ms.slice(0, -1),
         { role: "error", content: (err as Error).message, question: q },
       ]);
       setDraft(q);
     } finally {
-      setPending(null);
-      input.current?.focus();
+      if (request.current === controller && !controller.signal.aborted) {
+        request.current = null;
+        setPending(null);
+      }
     }
   }
 
   return (
     <Sheet open={open} onOpenChange={setOpen}>
       <SheetTrigger asChild>
-        <Button variant="outline" size="sm" className="gap-1.5 pl-2">
+        <Button
+          aria-label="Ask Venn"
+          variant="outline"
+          size="sm"
+          className="gap-1.5 pl-2"
+        >
           <Venn size={34} mood={mood} className="-my-1" />
           <span className="hidden sm:inline">Ask Venn</span>
           <kbd className="ml-1 hidden rounded border bg-muted px-1 font-mono text-[10px] text-muted-foreground lg:inline">
@@ -187,8 +225,9 @@ export default function AskPanel() {
         </Button>
       </SheetTrigger>
       <SheetContent
+        ref={sheet}
         side="right"
-        className="w-full gap-0 p-0 sm:max-w-md"
+        className="gap-0 p-0 data-[side=right]:w-full data-[side=right]:sm:max-w-md"
         onOpenAutoFocus={(e) => {
           e.preventDefault();
           input.current?.focus();
@@ -209,7 +248,12 @@ export default function AskPanel() {
               variant="ghost"
               size="sm"
               className="ml-auto h-7 gap-1 px-2 text-xs text-muted-foreground"
-              onClick={() => setMessages([])}
+              onClick={() => {
+                setMessages([]);
+                setDraft("");
+                setHappy(false);
+                input.current?.focus();
+              }}
               disabled={!!pending}
             >
               <RotateCcw className="size-3" /> New chat
@@ -233,7 +277,7 @@ export default function AskPanel() {
         </div>
 
         <form
-          className="border-t p-3"
+          className="shrink-0 border-t p-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]"
           onSubmit={(e) => {
             e.preventDefault();
             void send(draft);
@@ -245,7 +289,11 @@ export default function AskPanel() {
               value={draft}
               onChange={(e) => setDraft(e.target.value)}
               onKeyDown={(e) => {
-                if (e.key === "Enter" && !e.shiftKey) {
+                if (
+                  e.key === "Enter" &&
+                  !e.shiftKey &&
+                  !e.nativeEvent.isComposing
+                ) {
                   e.preventDefault();
                   void send(draft);
                 }
@@ -254,7 +302,7 @@ export default function AskPanel() {
               maxLength={2000}
               placeholder="Ask Venn about sessions, files, or flags…"
               aria-label="Your question"
-              className="field-sizing-content max-h-32 min-h-6 flex-1 resize-none bg-transparent text-sm outline-none placeholder:text-muted-foreground"
+              className="field-sizing-content max-h-32 min-h-6 min-w-0 flex-1 resize-none bg-transparent text-base outline-none placeholder:text-muted-foreground sm:text-sm"
             />
             <Button
               type="submit"
@@ -355,7 +403,7 @@ function MessageView({
       <motion.div
         initial={{ opacity: 0, y: 4 }}
         animate={{ opacity: 1, y: 0 }}
-        className="ml-10 self-end rounded-2xl rounded-br-md bg-indigo-600 px-3.5 py-2 text-sm whitespace-pre-wrap text-white"
+        className="ml-10 max-w-[calc(100%-2.5rem)] self-end rounded-2xl rounded-br-md bg-indigo-600 px-3.5 py-2 text-sm whitespace-pre-wrap text-white [overflow-wrap:anywhere]"
       >
         {message.content}
       </motion.div>
@@ -492,6 +540,9 @@ function Inline({ text }: { text: string }) {
             <Link
               key={i}
               href={href}
+              onNavigate={() =>
+                window.dispatchEvent(new Event("overlap:close-ask"))
+              }
               className={cn(
                 "inline-flex items-center gap-0.5 rounded px-1 py-px align-baseline text-[12px] font-medium whitespace-nowrap",
                 kind === "session"

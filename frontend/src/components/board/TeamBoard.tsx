@@ -30,6 +30,11 @@ import { ACTIVITY_LABEL, isOpen, repoName } from "@/lib/board";
 import { buildTree } from "@/lib/tree";
 
 export default function TeamBoard() {
+  const { repoId } = useBoard();
+  return <RepoBoard key={repoId} />;
+}
+
+function RepoBoard() {
   const { orgId, repos, repoId, sessions, status, colorFor, error } =
     useBoard();
   const repo = repos.find((r) => r.id === repoId);
@@ -130,7 +135,7 @@ export default function TeamBoard() {
 
   return (
     <div className="grid flex-1 grid-cols-[minmax(0,1fr)] lg:grid-cols-[380px_minmax(0,1fr)]">
-      <aside className="border-b bg-neutral-50/40 lg:sticky lg:top-14 lg:h-[calc(100dvh-3.5rem)] lg:overflow-y-auto lg:border-r lg:border-b-0">
+      <aside className="border-b bg-neutral-50/40 lg:sticky lg:top-26 lg:h-[calc(100dvh-6.5rem)] xl:top-14 xl:h-[calc(100dvh-3.5rem)] lg:overflow-y-auto lg:border-r lg:border-b-0">
         <div className="px-4 pt-6 pb-4 md:px-5">
           <h1 className="text-2xl font-semibold tracking-tight">Team board</h1>
           <p className="mt-1 text-sm text-muted-foreground">
@@ -184,13 +189,13 @@ export default function TeamBoard() {
           />
         </div>
 
-        <div className="mb-4 flex items-center gap-3 rounded-xl border bg-card px-4 py-3">
+        <div className="mb-4 flex flex-wrap items-center gap-3 rounded-xl border bg-card px-4 py-3">
           <FolderGit2 className="size-5 text-muted-foreground" />
           <span className="truncate text-lg font-semibold">{name}</span>
           <span className="text-sm tabular-nums text-muted-foreground">
             {tree.fileCount} files
           </span>
-          <div className="ml-auto">
+          <div className="ml-auto min-w-0 max-w-full">
             <DropdownMenu>
               <DropdownMenuTrigger asChild>
                 <Button variant="ghost" size="sm" className="gap-2">

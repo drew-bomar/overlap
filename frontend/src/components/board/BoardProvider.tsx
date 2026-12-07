@@ -12,6 +12,8 @@ import {
 } from "react";
 import { toast } from "sonner";
 
+import { startBoardFeed, type LiveStatus } from "@/lib/live-feed";
+
 import {
   api,
   ApiError,
@@ -43,7 +45,7 @@ const PALETTE = [
   "#0d9488", // teal
 ];
 
-export type LiveStatus = "connecting" | "live" | "offline";
+export type { LiveStatus } from "@/lib/live-feed";
 
 type BoardContextValue = {
   orgId: number;
@@ -55,6 +57,7 @@ type BoardContextValue = {
   sessions: SessionCard[]; // the live board (open + recently ended), newest first
   events: EventInfo[]; // recent tool events, newest first
   flags: FlagInfo[]; // unclosed conflict flags, newest activity first
+  flagsVersion: number;
   status: LiveStatus;
   colorFor: (userId: number) => string;
   filesVersion: Record<number, number>; // bumps when a repo's file list changes
@@ -82,8 +85,20 @@ function socketUrl(orgId: number): string {
 
 export function BoardProvider({ children }: { children: React.ReactNode }) {
   const { orgId: orgParam } = useParams<{ orgId: string }>();
-  const orgId = Number(orgParam);
+  return (
+    <OrgBoard key={orgParam} orgId={Number(orgParam)}>
+      {children}
+    </OrgBoard>
+  );
+}
 
+function OrgBoard({
+  orgId,
+  children,
+}: {
+  orgId: number;
+  children: React.ReactNode;
+}) {
   const [org, setOrg] = useState<Org | null>(null);
   const [me, setMe] = useState<User | null>(null);
   const [repos, setRepos] = useState<Repo[]>([]);
@@ -91,6 +106,7 @@ export function BoardProvider({ children }: { children: React.ReactNode }) {
   const [sessions, setSessions] = useState<Map<number, SessionCard>>(new Map());
   const [events, setEvents] = useState<EventInfo[]>([]);
   const [flags, setFlags] = useState<Map<number, FlagInfo>>(new Map());
+  const [flagsVersion, setFlagsVersion] = useState(0);
   const router = useRouter();
   const meRef = useRef<User | null>(null); // the socket handler reads who "me" is
   const [status, setStatus] = useState<LiveStatus>("connecting");
@@ -108,30 +124,6 @@ export function BoardProvider({ children }: { children: React.ReactNode }) {
     }
   }, []);
 
-  // org, repos and who I am: loaded once per org
-  useEffect(() => {
-    Promise.all([
-      api<Org[]>("/orgs"),
-      api<Repo[]>(`/orgs/${orgId}/repos`),
-      api<User>("/auth/me"),
-    ])
-      .then(([orgs, repoList, user]) => {
-        const found = orgs.find((o) => o.id === orgId);
-        if (!found) throw new Error("Organization not found");
-        setOrg(found);
-        setRepos(repoList);
-        setMe(user);
-        meRef.current = user;
-        let saved: number | null = null;
-        try {
-          saved = Number(localStorage.getItem(`overlap:repo:${orgId}`)) || null;
-        } catch {}
-        const pick = repoList.find((r) => r.id === saved) ?? repoList[0];
-        setRepoIdState((current) => current ?? pick?.id ?? null);
-      })
-      .catch(fail);
-  }, [orgId, fail]);
-
   const setRepoId = useCallback(
     (id: number) => {
       setRepoIdState(id);
@@ -144,14 +136,6 @@ export function BoardProvider({ children }: { children: React.ReactNode }) {
 
   // live socket + snapshot, with seq-gap resync and reconnect
   useEffect(() => {
-    let ws: WebSocket | null = null;
-    let lastSeq = 0;
-    let synced = false;
-    let buffer: BoardMessage[] = [];
-    let retry = 0;
-    let retryTimer: ReturnType<typeof setTimeout> | undefined;
-    let stopped = false;
-
     function apply(message: BoardMessage) {
       if (message.type === "session.updated") {
         const card = message.data;
@@ -167,8 +151,12 @@ export function BoardProvider({ children }: { children: React.ReactNode }) {
       } else if (message.type === "repo.files") {
         const id = message.data.repo_id;
         setFilesVersion((prev) => ({ ...prev, [id]: (prev[id] ?? 0) + 1 }));
-      } else {
+      } else if (
+        message.type === "flag.created" ||
+        message.type === "flag.updated"
+      ) {
         const flag = message.data;
+        setFlagsVersion((n) => n + 1);
         if (message.type === "flag.created") alertFlag(flag);
         else alertLanded(flag);
         setFlags((prev) => {
@@ -223,75 +211,59 @@ export function BoardProvider({ children }: { children: React.ReactNode }) {
       });
     }
 
-    function handle(message: BoardMessage) {
-      if (message.seq <= lastSeq) return; // already part of the snapshot
-      if (message.seq !== lastSeq + 1) {
-        resync(); // missed something: reload the snapshot
-        return;
-      }
-      lastSeq = message.seq;
-      apply(message);
-    }
-
-    async function resync() {
-      synced = false;
-      try {
-        const snap = await api<BoardSnapshot>(`/orgs/${orgId}/board`);
-        if (stopped) return;
+    return startBoardFeed({
+      url: socketUrl(orgId),
+      snapshot: async (signal) => {
+        const [snap, repoList, orgs, user] = await Promise.all([
+          api<BoardSnapshot>(`/orgs/${orgId}/board`, { signal }),
+          api<Repo[]>(`/orgs/${orgId}/repos`, { signal }),
+          api<Org[]>("/orgs", { signal }),
+          api<User>("/auth/me", { signal }),
+        ]);
+        const found = orgs.find((o) => o.id === orgId);
+        if (!found) throw new Error("Organization not found");
+        return { ...snap, repoList, org: found, user };
+      },
+      onSnapshot: (snap) => {
+        setOrg(snap.org);
+        setMe(snap.user);
+        meRef.current = snap.user;
         setSessions(new Map(snap.sessions.map((s) => [s.id, s])));
         setFlags(new Map(snap.flags.map((f) => [f.id, f])));
-        snap.sessions.forEach((s) => knownSessions.current.add(s.id));
-        lastSeq = snap.seq;
-        synced = true;
-        firstLoad.current = false;
-        const pending = buffer;
-        buffer = [];
-        pending.forEach(handle);
-        setStatus("live");
-      } catch (err) {
-        fail(err);
-      }
-    }
-
-    function connect() {
-      setStatus((s) => (s === "live" ? "offline" : s));
-      ws = new WebSocket(socketUrl(orgId));
-      ws.onopen = () => {
-        retry = 0;
-        buffer = [];
-        resync();
-      };
-      ws.onmessage = (e) => {
-        const message = JSON.parse(e.data) as BoardMessage;
-        if (synced) handle(message);
-        else buffer.push(message);
-      };
-      ws.onclose = (e) => {
-        synced = false;
-        if (stopped) return;
-        if (e.code === 4401) {
-          window.location.assign(loginUrl());
-          return;
-        }
-        if (e.code === 4404) {
-          setError("Organization not found");
-          return;
-        }
-        setStatus("offline");
-        retry += 1;
-        retryTimer = setTimeout(
-          connect,
-          Math.min(1000 * 2 ** (retry - 1), 15000),
+        setFlagsVersion((n) => n + 1);
+        setRepos(snap.repoList);
+        setRepoIdState((current) => {
+          if (snap.repoList.some((r) => r.id === current)) return current;
+          let saved: number | null = null;
+          try {
+            saved =
+              Number(localStorage.getItem(`overlap:repo:${orgId}`)) || null;
+          } catch {}
+          return (
+            snap.repoList.find((r) => r.id === saved)?.id ??
+            snap.repoList[0]?.id ??
+            null
+          );
+        });
+        // Reconnect may have missed repo.files; refetch maps as well as cards.
+        setFilesVersion((prev) =>
+          Object.fromEntries(
+            snap.repoList.map((r) => [r.id, (prev[r.id] ?? 0) + 1]),
+          ),
         );
-      };
-    }
-
-    connect();
-    return () => {
-      stopped = true;
-      clearTimeout(retryTimer);
-      ws?.close();
-    };
+        setEvents([]);
+        setError("");
+        snap.sessions.forEach((s) => knownSessions.current.add(s.id));
+        firstLoad.current = false;
+      },
+      onMessage: apply,
+      onStatus: setStatus,
+      onError: fail,
+      onDenied: (code) => {
+        if (code === 4401) window.location.assign(loginUrl());
+        else setError("Organization not found");
+      },
+    });
   }, [orgId, fail, router]);
 
   const sortedFlags = useMemo(
@@ -330,6 +302,7 @@ export function BoardProvider({ children }: { children: React.ReactNode }) {
       sessions: sorted,
       events,
       flags: sortedFlags,
+      flagsVersion,
       status,
       colorFor,
       filesVersion,
@@ -345,6 +318,7 @@ export function BoardProvider({ children }: { children: React.ReactNode }) {
       sorted,
       events,
       sortedFlags,
+      flagsVersion,
       status,
       colorFor,
       filesVersion,

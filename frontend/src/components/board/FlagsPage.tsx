@@ -16,7 +16,7 @@ import {
 import { AnimatePresence, motion } from "motion/react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { Fragment, useEffect, useMemo, useState } from "react";
+import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 
 import ActivityPill from "@/components/board/ActivityPill";
@@ -69,13 +69,29 @@ const CLOSED_REASON: Record<string, string> = {
 // Inbox of conflict flags: filters and a list on the left, the selected flag's
 // details on the right.
 export default function FlagsPage() {
-  const { orgId, flags, me, repos, repoId } = useBoard();
+  const { orgId, flags, flagsVersion, me, repos, repoId, setRepoId } =
+    useBoard();
   const router = useRouter();
   const params = useSearchParams();
   const [tab, setTab] = useState<Tab>("open");
   const [people, setPeople] = useState<People>("everyone");
   const [minSeverity, setMinSeverity] = useState<Severity>("low");
-  const [closed, setClosed] = useState<FlagInfo[] | null>(null);
+  const [closedResult, setClosed] = useState<{
+    repoId: number;
+    rows: FlagInfo[];
+  } | null>(null);
+  const closed = closedResult?.repoId === repoId ? closedResult.rows : null;
+  const [linked, setLinked] = useState<FlagInfo | null>(null);
+  const [linkFailure, setLinkFailure] = useState<{
+    id: number;
+    message: string;
+  } | null>(null);
+  const [closedError, setClosedError] = useState("");
+  const [attempt, setAttempt] = useState(0);
+  const details = useRef<HTMLElement>(null);
+  const pickedHere = useRef<number | null>(null);
+  const requested = Number(params.get("flag"));
+  const linkError = linkFailure?.id === requested ? linkFailure.message : "";
   const now = useNow();
   const repo = repos.find((r) => r.id === repoId);
 
@@ -85,22 +101,56 @@ export default function FlagsPage() {
   );
 
   // closed flags aren't on the live board; fetch them, again whenever a flag closes
-  const openIds = openFlags.map((f) => f.id).join(",");
   useEffect(() => {
     if (tab !== "closed" || repoId === null) return;
     let stale = false;
     api<FlagInfo[]>(`/orgs/${orgId}/flags?closed=true&repo_id=${repoId}`)
-      .then((rows) => !stale && setClosed(rows))
-      .catch((err) => toast.error((err as Error).message));
+      .then((rows) => {
+        if (!stale) {
+          setClosed({ repoId, rows });
+          setClosedError("");
+        }
+      })
+      .catch((err) => {
+        if (!stale) setClosedError(err.message);
+      });
     return () => {
       stale = true;
     };
-  }, [tab, orgId, repoId, openIds]);
+  }, [tab, orgId, repoId, flagsVersion, attempt]);
 
-  const source = useMemo(
-    () => (tab === "open" ? openFlags : (closed ?? [])),
-    [tab, openFlags, closed],
-  );
+  // A link may name a closed flag or a repo other than the saved selection.
+  useEffect(() => {
+    if (!requested || pickedHere.current === requested) return;
+    let stale = false;
+    api<FlagInfo>(`/orgs/${orgId}/flags/${requested}`)
+      .then((flag) => {
+        if (stale) return;
+        setLinked(flag);
+        setLinkFailure(null);
+        setRepoId(flag.repo_id);
+        setTab(flag.status === "closed" ? "closed" : "open");
+        setPeople("everyone");
+        setMinSeverity("low");
+      })
+      .catch((err) => {
+        if (!stale) setLinkFailure({ id: requested, message: err.message });
+      });
+    return () => {
+      stale = true;
+    };
+  }, [orgId, requested, setRepoId]);
+
+  const source = useMemo(() => {
+    if (tab === "open") return openFlags;
+    const rows = closed ?? [];
+    return linked?.id === requested &&
+      linked.repo_id === repoId &&
+      linked.status === "closed" &&
+      !rows.some((f) => f.id === linked.id)
+      ? [linked, ...rows]
+      : rows;
+  }, [tab, openFlags, closed, linked, requested, repoId]);
   const teammates = useMemo(() => {
     const byId = new Map<number, string>();
     for (const f of source)
@@ -117,12 +167,16 @@ export default function FlagsPage() {
           ? involves(f, me?.id)
           : f.sides.some((s) => String(s.user_id) === people))),
   );
-  const requested = Number(params.get("flag"));
   const selected =
     visible.find((f) => f.id === requested) ?? visible[0] ?? null;
 
-  const select = (id: number) =>
+  const select = (id: number) => {
+    pickedHere.current = id;
+    setLinkFailure(null);
     router.replace(`/orgs/${orgId}/flags?flag=${id}`, { scroll: false });
+    if (window.matchMedia("(max-width: 1023px)").matches)
+      details.current?.scrollIntoView({ block: "start" });
+  };
 
   const peopleLabel =
     people === "everyone"
@@ -133,7 +187,7 @@ export default function FlagsPage() {
 
   return (
     <div className="grid flex-1 grid-cols-[minmax(0,1fr)] lg:grid-cols-[380px_minmax(0,1fr)]">
-      <aside className="border-b bg-neutral-50/40 lg:sticky lg:top-14 lg:h-[calc(100dvh-3.5rem)] lg:overflow-y-auto lg:border-r lg:border-b-0">
+      <aside className="border-b bg-neutral-50/40 lg:sticky lg:top-26 lg:h-[calc(100dvh-6.5rem)] xl:top-14 xl:h-[calc(100dvh-3.5rem)] lg:overflow-y-auto lg:border-r lg:border-b-0">
         <div className="flex flex-col gap-4 px-4 pt-6 pb-4 md:px-5">
           <div>
             <h1 className="text-2xl font-semibold tracking-tight">Flags</h1>
@@ -233,7 +287,17 @@ export default function FlagsPage() {
             </DropdownMenu>
           </div>
 
-          {tab === "closed" && closed === null ? (
+          {tab === "closed" && closedError ? (
+            <p role="alert" className="text-sm text-red-700">
+              {closedError}{" "}
+              <button
+                className="underline"
+                onClick={() => setAttempt((n) => n + 1)}
+              >
+                Try again
+              </button>
+            </p>
+          ) : tab === "closed" && closed === null ? (
             <p className="px-1 text-sm text-muted-foreground">Loading…</p>
           ) : visible.length === 0 ? (
             <p className="rounded-xl border border-dashed px-4 py-6 text-center text-sm text-muted-foreground">
@@ -268,8 +332,15 @@ export default function FlagsPage() {
         </div>
       </aside>
 
-      <main className="min-w-0 px-4 py-6 md:px-8">
-        {selected ? (
+      <main
+        ref={details}
+        className="min-w-0 scroll-mt-28 px-4 py-6 xl:scroll-mt-16 md:px-8"
+      >
+        {linkError ? (
+          <p role="alert" className="text-sm text-red-700">
+            {linkError}
+          </p>
+        ) : selected ? (
           <FlagDetail key={selected.id} flag={selected} now={now} />
         ) : (
           <div className="flex h-full min-h-80 flex-col items-center justify-center text-center">

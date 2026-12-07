@@ -123,6 +123,7 @@
   }
   body {
     @apply bg-background text-foreground;
+    overflow-wrap: anywhere;
   }
   button:not(:disabled),
   [role="button"]:not(:disabled) {
@@ -130,5 +131,57 @@
   }
   html {
     @apply font-sans;
+    scroll-padding-top: 7rem;
+  }
+}
+
+@media (min-width: 1280px) {
+  html {
+    scroll-padding-top: 4rem;
+  }
+}
+
+/* Keep compact desktop controls, with usable targets on narrow screens. */
+@media (max-width: 767px) {
+  button,
+  [data-slot="button"],
+  [role="menuitem"],
+  [role="menuitemradio"] {
+    min-height: 40px;
+    min-width: 40px;
+  }
+
+  input,
+  textarea {
+    font-size: 16px;
+  }
+}
+
+@media (max-width: 1279px) {
+  header nav a {
+    display: inline-flex;
+    align-items: center;
+    min-height: 40px;
+  }
+}
+
+[data-slot="dropdown-menu-content"] {
+  max-width: calc(100vw - 1rem);
+}
+
+[data-slot="alert-dialog-content"] {
+  width: min(100% - 2rem, 24rem);
+  max-height: calc(100dvh - 2rem);
+  overflow-y: auto;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
   }
 }

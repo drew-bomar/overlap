@@ -1,6 +1,7 @@
 from datetime import datetime, timezone
 
-from fastapi import APIRouter, BackgroundTasks
+from fastapi import APIRouter, BackgroundTasks, HTTPException
+from pydantic import ValidationError
 from sqlalchemy import select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
@@ -33,7 +34,10 @@ def find_repo(db: Session, org_id: int, remote: str | None) -> Repo | None:
     except ValueError:
         return None
     return db.scalar(
-        select(Repo).where(Repo.org_id == org_id, Repo.remote == normalized)
+        # Serialize edits in a repo so simultaneous first edits see each other.
+        select(Repo)
+        .where(Repo.org_id == org_id, Repo.remote == normalized)
+        .with_for_update()
     )
 
 
@@ -94,7 +98,7 @@ def record_changed_files(
     shell commands rather than the Edit tool. Returns the ids of the new event rows.
     """
     added = []
-    for path in files:
+    for path in dict.fromkeys(path[:500] for path in files):
         already = db.scalar(
             select(SessionEvent.id).where(
                 SessionEvent.session_id == session.id,
@@ -137,7 +141,10 @@ def apply_event(
         case "session_start":
             session.status = "idle"
         case "prompt":
-            if current_turn(db, session, event.turn_external_id) is None:
+            if (
+                event.turn_external_id is None
+                or current_turn(db, session, event.turn_external_id) is None
+            ):
                 close_open_turns(db, session, now)
                 db.add(
                     Turn(
@@ -193,7 +200,10 @@ def ingest(
     connected to the token's org), or "stored".
     """
     adapter = ADAPTERS.get(body.agent_kind)
-    event = adapter(body.payload, body.git.root) if adapter else None
+    try:
+        event = adapter(body.payload, body.git.root) if adapter else None
+    except ValidationError:
+        raise HTTPException(422, "Invalid hook identifiers")
     if event is None:
         return {"status": "ignored"}
 
@@ -210,7 +220,7 @@ def ingest(
     detected = detect(db, session, new_events)
     flags = list(detected)
     # flag lifecycle: a push lands this session's flags; an ending may close them
-    if event.kind == "push":
+    if event.event_type == "tool_use" and event.kind == "push" and new_events:
         flags += on_push(db, session)
     if event.event_type == "session_end":
         flags += on_sessions_ended(db, [session.id])

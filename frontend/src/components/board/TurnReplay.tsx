@@ -37,9 +37,17 @@ const VISIBLE_FILES = 8;
 // One session's turns on a timeline; picking a turn highlights the files it edited.
 export default function TurnReplay() {
   const { sessionId } = useParams<{ sessionId: string }>();
+  const search = useSearchParams();
+  return <SessionReplay key={`${sessionId}:${search.get("turn")}`} />;
+}
+
+function SessionReplay() {
+  const { sessionId } = useParams<{ sessionId: string }>();
   const { orgId, sessions, colorFor } = useBoard();
   const [detail, setDetail] = useState<SessionCard | null>(null);
   const [missing, setMissing] = useState(false);
+  const [error, setError] = useState("");
+  const [attempt, setAttempt] = useState(0);
   const search = useSearchParams();
   // turn id; null = latest. ?turn= (from a flag) opens that turn first
   const [picked, setPicked] = useState<number | null>(
@@ -51,12 +59,24 @@ export default function TurnReplay() {
   const liveCard = sessions.find((s) => s.id === Number(sessionId));
   const liveStamp = liveCard?.last_event_at;
   useEffect(() => {
-    api<SessionCard>(`/orgs/${orgId}/sessions/${sessionId}`)
-      .then(setDetail)
+    const controller = new AbortController();
+    api<SessionCard>(`/orgs/${orgId}/sessions/${sessionId}`, {
+      signal: controller.signal,
+    })
+      .then((data) => {
+        if (!controller.signal.aborted) {
+          setDetail(data);
+          setError("");
+          setMissing(false);
+        }
+      })
       .catch((err) => {
+        if (controller.signal.aborted) return;
         if (err instanceof ApiError && err.status === 404) setMissing(true);
+        else setError(err.message);
       });
-  }, [orgId, sessionId, liveStamp]);
+    return () => controller.abort();
+  }, [orgId, sessionId, liveStamp, attempt]);
 
   const repoFiles = useRepoFiles(detail?.repo_id ?? null);
   const turns = useMemo(() => [...(detail?.turns ?? [])].reverse(), [detail]); // oldest first
@@ -71,7 +91,14 @@ export default function TurnReplay() {
   // arrow keys step through turns
   useEffect(() => {
     function onKey(e: KeyboardEvent) {
-      if (e.target instanceof HTMLInputElement) return;
+      if (
+        e.defaultPrevented ||
+        (e.target instanceof HTMLElement &&
+          e.target.closest(
+            "input, textarea, select, [contenteditable], [role=dialog]",
+          ))
+      )
+        return;
       if (e.key === "ArrowLeft" && index > 0) setPicked(turns[index - 1].id);
       if (e.key === "ArrowRight" && index < turns.length - 1)
         setPicked(turns[index + 1].id);
@@ -125,9 +152,21 @@ export default function TurnReplay() {
   }
 
   if (!detail) {
+    if (error)
+      return (
+        <p role="alert" className="p-6 text-sm text-red-700">
+          {error}{" "}
+          <button
+            className="underline"
+            onClick={() => setAttempt((n) => n + 1)}
+          >
+            Try again
+          </button>
+        </p>
+      );
     return (
       <main className="flex flex-col gap-4 px-4 py-6 md:px-8">
-        <Skeleton className="h-10 w-80" />
+        <Skeleton className="h-10 w-80 max-w-full" />
         <Skeleton className="h-80 rounded-xl" />
         <Skeleton className="h-32 rounded-xl" />
       </main>
@@ -159,7 +198,7 @@ export default function TurnReplay() {
       </div>
 
       <section className="rounded-xl border bg-card p-2 md:p-3">
-        <div className="flex items-center justify-between gap-3 px-2 pb-2">
+        <div className="flex flex-wrap items-center justify-between gap-3 px-2 pb-2">
           <span className="flex items-center gap-2 font-semibold">
             <Folder className="size-[18px] text-muted-foreground" /> {name}
           </span>
@@ -278,7 +317,9 @@ function Timeline({
     active.current?.scrollIntoView({
       block: "nearest",
       inline: "center",
-      behavior: "smooth",
+      behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches
+        ? "instant"
+        : "smooth",
     });
   }, [index]);
 
@@ -375,7 +416,7 @@ function ReplayTree(props: TreeProps) {
             type="button"
             onClick={() => setShowAll(true)}
             className="py-1 text-xs text-muted-foreground hover:text-foreground"
-            style={{ paddingLeft: 12 + depth * 20 + 24 }}
+            style={{ paddingLeft: 12 + Math.min(depth, 4) * 20 + 24 }}
           >
             Show {hidden} more
           </button>
@@ -400,7 +441,7 @@ function ReplayDir(props: TreeProps) {
         type="button"
         onClick={() => setToggled(!open)}
         className="flex w-full items-center gap-2 rounded-md py-1.5 pr-3 text-left hover:bg-muted/50"
-        style={{ paddingLeft: 12 + depth * 20 }}
+        style={{ paddingLeft: 12 + Math.min(depth, 4) * 20 }}
         aria-expanded={open}
       >
         <ChevronRight
@@ -410,7 +451,9 @@ function ReplayDir(props: TreeProps) {
           )}
         />
         <Folder className="size-[18px] text-muted-foreground" />
-        <span className="font-semibold">{node.name}/</span>
+        <span className="min-w-0 truncate font-semibold" title={node.path}>
+          {node.name}/
+        </span>
         <span className="ml-auto text-xs tabular-nums text-muted-foreground">
           {node.fileCount}
         </span>
@@ -432,10 +475,11 @@ function ReplayFile(props: TreeProps) {
         "my-0.5 flex items-center gap-3 rounded-md border border-transparent py-1.5 pr-3 text-sm transition-colors",
         isSelected && "border-dashed border-indigo-400 bg-indigo-50/70",
       )}
-      style={{ paddingLeft: 12 + depth * 20 + 24 }}
+      style={{ paddingLeft: 12 + Math.min(depth, 4) * 20 + 24 }}
     >
       <File className="size-4 shrink-0 text-muted-foreground" />
       <span
+        title={node.path}
         className={cn(
           "min-w-0 truncate",
           touchedIn.length ? "font-semibold" : "text-muted-foreground",
@@ -444,7 +488,7 @@ function ReplayFile(props: TreeProps) {
         {node.name}
       </span>
       {touchedIn.length > 0 && (
-        <span className="hidden gap-1 sm:flex">
+        <span className="hidden max-w-40 flex-wrap gap-1 sm:flex">
           {touchedIn.map((n) => (
             <span
               key={n}
@@ -455,7 +499,7 @@ function ReplayFile(props: TreeProps) {
           ))}
         </span>
       )}
-      <span className="ml-auto flex shrink-0 items-center gap-3">
+      <span className="ml-auto flex max-w-[45%] flex-wrap items-center justify-end gap-2">
         {live.map((p) => (
           <span
             key={p.session.id}

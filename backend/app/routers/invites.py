@@ -3,6 +3,7 @@ from datetime import datetime, timedelta, timezone
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel
 from sqlalchemy import select
+from sqlalchemy.dialects.postgresql import insert
 
 from app.deps import Admin, CurrentUser, DbSession
 from app.models import Invite, Membership, Organization
@@ -55,10 +56,14 @@ def preview_invite(code: str, user: CurrentUser, db: DbSession):
 
 @router.post("/invites/{code}/accept", response_model=InvitePreview)
 def accept_invite(code: str, user: CurrentUser, db: DbSession):
+    """Join once even when two tabs accept the same reusable invite concurrently."""
     invite = find_valid_invite(db, code)
     # reusable link: joining twice is a no-op
-    if db.get(Membership, (user.id, invite.org_id)) is None:
-        db.add(Membership(user_id=user.id, org_id=invite.org_id))
-        db.commit()
+    db.execute(
+        insert(Membership)
+        .values(user_id=user.id, org_id=invite.org_id)
+        .on_conflict_do_nothing()
+    )
+    db.commit()
     org = db.get(Organization, invite.org_id)
     return InvitePreview(org_id=org.id, org_name=org.name)

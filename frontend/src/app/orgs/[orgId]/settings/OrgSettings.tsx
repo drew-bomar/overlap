@@ -189,13 +189,14 @@ export default function OrgSettings() {
                 {isAdmin && (
                   <Confirm
                     title="Disconnect this repository?"
-                    body={`Sessions in ${repo.remote} will stop appearing on the board. History already recorded stays.`}
+                    body={`Disconnecting ${repo.remote} permanently deletes its recorded sessions, turns, and flags. Hooks will stop reporting until you reconnect it.`}
                     action="Disconnect"
                     onConfirm={() => disconnectRepo(repo.id)}
                   >
                     <Button
                       variant="ghost"
                       size="sm"
+                      disabled={busy}
                       className="text-red-700 hover:bg-red-50 hover:text-red-800"
                     >
                       Disconnect
@@ -310,6 +311,7 @@ export default function OrgSettings() {
                     variant="outline"
                     size="sm"
                     className="ml-auto border-red-200 text-red-700 hover:border-red-300 hover:bg-red-50 hover:text-red-800 sm:ml-0"
+                    disabled={busy}
                   >
                     Revoke
                   </Button>

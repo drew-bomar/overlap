@@ -3,6 +3,7 @@
 import { ChevronDown, FolderGit2, LogOut, Settings, Users } from "lucide-react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
+import { toast } from "sonner";
 
 import AskPanel from "@/components/board/AskPanel";
 import Logo from "@/components/Logo";
@@ -27,8 +28,8 @@ const STATUS_STYLE = {
 } as const;
 
 export default function OrgHeader() {
-  const pathname = usePathname();
   const router = useRouter();
+  const pathname = usePathname();
   const { orgId, org, me, repos, repoId, setRepoId, sessions, flags, status } =
     useBoard();
   const base = `/orgs/${orgId}`;
@@ -68,8 +69,13 @@ export default function OrgHeader() {
   ];
 
   async function logout() {
-    await api("/auth/logout", { method: "POST" });
-    router.push("/login");
+    try {
+      await api("/auth/logout", { method: "POST" });
+      window.dispatchEvent(new Event("overlap:logout"));
+      router.replace("/login");
+    } catch (err) {
+      toast.error((err as Error).message);
+    }
   }
 
   return (
@@ -118,7 +124,7 @@ export default function OrgHeader() {
           </DropdownMenuContent>
         </DropdownMenu>
 
-        <nav className="ml-2 hidden items-center gap-1 md:flex">
+        <nav className="ml-2 hidden items-center gap-1 xl:flex">
           {tabs.map((tab) => (
             <Link
               key={tab.href}
@@ -146,7 +152,7 @@ export default function OrgHeader() {
         </nav>
 
         <div className="ml-auto flex items-center gap-2 text-sm sm:gap-4">
-          <AskPanel />
+          <AskPanel key={`${orgId}:${repoId}`} />
           <span className="flex items-center gap-2" title={`Board ${status}`}>
             <span className="relative flex size-2">
               {status === "live" && (
@@ -203,7 +209,7 @@ export default function OrgHeader() {
       </div>
 
       {/* phones: the tabs get their own scrollable row */}
-      <nav className="flex gap-1 overflow-x-auto px-4 pb-2 md:hidden">
+      <nav className="flex gap-1 overflow-x-auto px-4 pb-2 xl:hidden">
         {tabs.map((tab) => (
           <Link
             key={tab.href}

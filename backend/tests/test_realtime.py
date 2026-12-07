@@ -50,7 +50,7 @@ def test_ingest_pushes_session_and_events(client):
     with client.websocket_connect(WS) as ws:
         send(client, headers, "SessionStart")
         message = ws.receive_json()
-        assert message["seq"] == 1
+        assert message["seq"] == 2  # repo connection published seq 1
         assert message["type"] == "session.updated"
         assert message["data"]["status"] == "idle"
         assert message["data"]["branch"] == "feat/refunds"
@@ -62,7 +62,7 @@ def test_ingest_pushes_session_and_events(client):
         assert prompt["data"]["turns"][0]["goal"] == "Refunds"
         assert prompt["data"]["activity"] == "thinking"
         by_type, seqs = receive_types(ws, 2)
-        assert seqs == [3, 4]  # no gap: PreToolUse published nothing
+        assert seqs == [4, 5]  # no gap: PreToolUse published nothing
         assert by_type["event.created"]["data"]["target"] == "shop/billing.py"
         card = by_type["session.updated"]["data"]
         assert card["status"] == "active"
@@ -79,8 +79,8 @@ def test_board_snapshot_matches_live_cards(client):
     send(client, headers, "PostToolUse", **edit("shop/billing.py", "tu2"))
 
     board = client.get("/api/orgs/1/board").json()
-    # start, prompt, then 2 messages (event + card) per edit
-    assert board["seq"] == 6
+    # repo connection, start, prompt, then 2 messages (event + card) per edit
+    assert board["seq"] == 7
     (card,) = board["sessions"]
     assert card["user_name"] == "alice"
     assert card["repo"] == "github.com/drew/overlap-demo"
