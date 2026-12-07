@@ -153,10 +153,16 @@ export default function OrgSettings() {
 
   return (
     <main className="mx-auto flex w-full max-w-4xl flex-col gap-6 px-4 py-8 md:px-8 md:py-10">
-      <h1 className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
-        <span className="text-3xl font-semibold tracking-tight">Settings</span>
-        <span className="text-lg text-muted-foreground">{org.name}</span>
-      </h1>
+      <div className="flex flex-col gap-1">
+        <h1 className="text-3xl font-semibold tracking-tight">Settings</h1>
+        <p className="text-muted-foreground">
+          Organization settings for{" "}
+          <span className="font-medium break-words text-foreground">
+            {org.name}
+          </span>
+          . These apply to every repository in the organization.
+        </p>
+      </div>
 
       {error && (
         <p
