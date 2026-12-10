@@ -1,0 +1,116 @@
+\documentclass[sigconf,nonacm]{acmart}
+\usepackage{array}
+\usepackage{tikz}
+\usetikzlibrary{positioning,arrows.meta,calc}
+\settopmatter{printacmref=false}
+\setcopyright{none}
+\setlength{\emergencystretch}{2em}
+% Flush floats and enforce the assignment's five-page limit.
+\AtEndDocument{\clearpage\ifnum\value{page}>6\relax
+  \PackageError{report}{Report exceeds five pages}{Shorten the report before submission.}
+\fi}
+
+\title{Overlap: A Live Coordination Board for Teams Using Coding Agents}
+\subtitle{CSE 3300 Creative Project Report}
+
+\author{Drew Bomar}
+\affiliation{%
+  \institution{Washington University in St.\ Louis}
+  \streetaddress{1 Brookings Drive}
+  \city{St.\ Louis}
+  \state{Missouri}
+  \country{USA}
+  \postcode{63130}}
+\email{a.bomar@wustl.edu}
+\renewcommand{\shortauthors}{Bomar}
+
+\begin{document}
+\begin{abstract}
+When several developers on a team each work with a coding agent, the agents can edit the same files at the same time without anyone knowing until a merge conflict appears. Overlap is a web application that makes this work visible. A Claude Code hook streams each agent session's activity to a FastAPI backend, which stores it in PostgreSQL, detects when two open sessions edit the same file, and pushes every change over WebSockets to a Next.js dashboard. A two-stage analyst uses a SQL rule check followed by a Claude API call to explain each conflict and rate its severity, and an assistant named Venn answers questions about the team's activity through a tool-use loop. This report explains the technology choices, the hardest technical problems, how AI tools were used during development, and what I would change.
+\end{abstract}
+\keywords{coding agents, real-time collaboration, WebSockets, FastAPI, Next.js, LLM tool use}
+\maketitle
+
+\section{Project Overview and Technology Choices}
+\subsection{The application}
+Coding agents such as Claude Code now do a large share of the editing on many teams, often in auto mode. Each developer sees only their own agent. Overlap gives the team one shared board. A developer installs a small hook script with a personal API token, and from then on every agent session reports its activity: the developer's prompt (the goal of each \emph{turn}), the branch, the files it reads and edits, the commands it runs, and pushes. The dashboard shows every developer's active sessions as cards that update live, a repository map highlighting the files being touched, and a turn-by-turn replay of past sessions.
+
+When two open sessions in the same repository edit the same file, Overlap raises a \emph{conflict flag}. Both developers get a notification, and the Flags page shows the two sessions, the shared files, a severity, and a plain-language explanation written by the analyst. Flags follow a lifecycle: \emph{open}, then \emph{landed} once one side pushes (the other side must now pull or rebase), then \emph{closed} when both sides push, the sessions end, or someone dismisses the flag. Finally, Venn, an assistant inside the dashboard, answers questions such as ``Who is working on billing right now?'' from the stored session data. Figure~\ref{fig:architecture} shows how the pieces connect.
+
+\begin{figure*}[t]
+\centering
+\resizebox{\textwidth}{!}{%
+\begin{tikzpicture}[
+  box/.style={draw, rounded corners=2pt, align=center, font=\footnotesize, inner sep=4pt, minimum height=0.9cm},
+  ext/.style={box, fill=gray!12},
+  arr/.style={-{Stealth[length=2mm]}, thick},
+  lbl/.style={font=\scriptsize, align=center}]
+  \node[ext] (cc1) {Developer A\\Claude Code + hook};
+  \node[ext, below=0.5cm of cc1] (cc2) {Developer B\\Claude Code + hook};
+  \node[box, right=2.6cm of $(cc1)!0.5!(cc2)$, minimum width=3.1cm] (ingest) {FastAPI\\\texttt{POST /api/ingest}\\(token auth, adapter)};
+  \node[box, right=1.2cm of ingest] (db) {PostgreSQL\\sessions, turns, events,\\flags, users, orgs};
+  \node[box, above=0.55cm of db] (stage1) {Stage 1: SQL overlap\\check + severity rules};
+  \node[ext, right=1.5cm of stage1] (claude) {Claude API\\(analyst, Venn)};
+  \node[box, below=0.55cm of db] (hub) {WebSocket hub\\\texttt{\{seq, type, data\}}};
+  \node[box, right=1.5cm of hub] (web) {Next.js dashboard\\board, flags, replay,\\Ask Venn};
+  \draw[arr] (cc1.east) -- (ingest.west);
+  \draw[arr] (cc2.east) -- (ingest.west);
+  \node[lbl, above=8pt, xshift=3pt] at ($(cc1.east)!0.5!(ingest.west)$) {hook events};
+  \draw[arr] (ingest) -- node[lbl, above] {store} (db);
+  \draw[arr] (db) -- (stage1);
+  \draw[arr] (stage1) -- node[lbl, above] {Stage 2\\(background)} (claude);
+  \draw[arr] (db) -- node[lbl, right] {publish} (hub);
+  \draw[arr] (hub) -- node[lbl, above] {live updates} (web);
+  \draw[arr] (web) -- node[lbl, right] {\texttt{/ask}} (claude);
+\end{tikzpicture}}
+\caption{Overlap's architecture. Hooks send events to the ingest API. Stage 1 detection runs inside the ingest transaction; the Stage 2 Claude analyst runs as a background task. Every change is published through one WebSocket hub to all open dashboards in the organization.}
+\Description{Two developers' Claude Code hooks post events to a FastAPI ingest endpoint, which stores them in PostgreSQL. A SQL overlap check creates flags that a background Claude API call explains. Changes are published through a WebSocket hub to Next.js dashboards, which also send Ask Venn questions to the Claude API.}
+\label{fig:architecture}
+\end{figure*}
+
+\subsection{Technologies and why I chose them}
+\textbf{Next.js with React and TypeScript} (new to me) runs the dashboard. The board changes many times per second while agents work, and React's model of rendering from state suited it far better than editing the DOM by hand, as I did in Module~4. TypeScript caught shape mismatches between the API and the UI at compile time. I used Tailwind CSS, shadcn/ui components, and Motion for the card and flag animations.
+
+\textbf{FastAPI} is the backend. I wanted Python because the Anthropic SDK and my hook script are in Python, and FastAPI gives typed request validation through Pydantic, automatic API docs, and native WebSocket support in the same server as the REST API. SQLAlchemy~2 maps the models, and Alembic manages schema migrations.
+
+\textbf{PostgreSQL} stores users, organizations, memberships, API tokens, repositories, sessions, turns, session events, and conflict flags. I chose it for partial unique indexes (at most one unclosed flag per pair of sessions), JSONB columns for per-file analyst notes, and row-level locking, which turned out to matter for correctness (Section~\ref{sec:challenges}).
+
+\textbf{WebSockets} (used in Module~5 through Socket.IO, but new as a raw protocol) push live updates. \textbf{Claude Code hooks and the Claude API} (new) are the agent integration: hooks fire on session start, each prompt, before and after every tool call, and on stop, and the Claude API powers the analyst and Venn. The app is deployed on an AWS EC2 instance with Docker Compose and Caddy, which provides automatic HTTPS.
+
+\section{Technical Challenges and Learning}
+\label{sec:challenges}
+\subsection{The hardest concept: keeping a live board consistent}
+The most challenging concept was real-time consistency. Showing new events is easy; guaranteeing that every open dashboard shows the \emph{same} state after disconnects, server restarts, and out-of-order network replies is not. Overlap's hub stamps every message with a per-organization sequence number. A browser first loads a snapshot of the board over HTTP and then applies WebSocket messages in order. If it ever sees a gap in the sequence, it knows it missed something and reloads the snapshot. I had to learn to reason about races between the snapshot request and messages arriving on the socket: an old HTTP reply arriving after newer socket messages could roll the board backward. The final client requests one snapshot per connection, buffers socket messages until the snapshot arrives, discards stale replies, and shows the ``Live'' indicator only after it is synchronized.
+
+Concurrency also mattered on the server. Two sessions that first edit the same file at nearly the same moment run in two database transactions, and each can miss the other's uncommitted edit, so neither creates a flag. The fix was to serialize the short ingest transaction per repository with a row lock (\texttt{SELECT \ldots{} FOR UPDATE}). Different repositories still proceed in parallel, and no AI call ever runs while the lock is held.
+
+\subsection{A significant problem: edits the board could not see}
+During my first end-to-end test with a real Claude Code session, the pipeline worked, but the database showed something worse than a crash. The agent never used the Edit tool. It read files with \texttt{cat} and changed \texttt{shop/billing.py} (a file in the demo repository I used for testing) with a Python script run through Bash. The board recorded two \texttt{bash} events and no edit to \texttt{billing.py}. Because file-level overlap is the core of Overlap, it would have missed this conflict completely, and agents in auto mode do this often.
+
+The first proposed fix was to ask git which files differed in the repository. I rejected it: git would also report files I was editing by hand outside the agent, so my own work would be attributed to the agent's turn and could raise false flags. We compared six alternatives, including parsing Bash commands for \texttt{sed -i} or \texttt{>} redirection, which is fragile because agents write arbitrary scripts. The design we chose asks a narrower question: \emph{what changed while this specific Bash command was running?} The hook records a start time keyed by the call's \texttt{tool\_use\_id} on \texttt{PreToolUse}. On \texttt{PostToolUse}, it lists files under the repository root modified since that time and attaches them to the event, so a shell edit looks like an Edit call. The window is usually a few seconds and tied to one command, which makes misattribution unlikely. I learned that the first working fix is not always the right one, and that the useful question is \emph{what exactly do we know}, here a specific command and its time window, rather than \emph{what is different now}.
+
+\subsection{Comparison with earlier CSE 3300 technologies}
+Compared with PHP (Modules~2--4), FastAPI replaces manual reading of \texttt{\$\_POST} with typed models validated before my code runs, and dependency injection replaces repeated session-checking includes. Compared with raw MySQL queries in Module~3, SQLAlchemy and Alembic let the schema evolve through versioned migrations, which mattered once the production database held real data. Next.js plays the role my Module~4 JavaScript calendar played, but declaratively: I describe the UI for a given state rather than updating elements one by one. Module~5's Node and Socket.IO chat was the closest predecessor. Socket.IO hides reconnection and delivery, while raw WebSockets made me build sequence numbers and resynchronization myself. Module~6's MCP work prepared me for tool use: Venn's loop follows the same idea that a model requests a tool call by name and my code runs it.
+
+\section{AI Reflection}
+\subsection{Tools and how I used them}
+I used \textbf{Claude Code} (Claude Opus 5.5) for the whole project, and \textbf{OpenAI Codex} for one independent review at the end. I set a split at the start. For the backend, I typed the first instance of each pattern (models, routes, schemas, the event adapter) from Claude's explanations; later, under time pressure, Claude wrote backend code but had to explain each design decision before I accepted it, and every Python function needed a 1--2 sentence docstring. For the frontend, Claude wrote almost all of the code from mockups and written handoffs I made separately, and I reviewed and tested it. For deployment, Claude wrote the Docker and Caddy configuration, but I ran every server command myself. Every prompt and response is in \texttt{CSE\_3300\_AI\_LOG.md} (107 exchanges).
+
+Two prompts were especially useful. The first started the project: \emph{``We can start by creating a plan, and when doing this I want you to use the grill-me skill \ldots{} this will allow us to sync up and hammer down some of my vision for this product.''} Claude interviewed me with about 30 numbered design questions on scope, how to define overlap, deployment, and API budget, and my answers became \texttt{PLAN.md}, which we updated phase by phase. Several of my answers overrode its suggestions; for example, I added that a flag should close when the work is pushed, even if the session is still open. The second was a pushback: \emph{``I'm not entirely sold on this fix as it seems like kind of a bandaid fix that might run into more issues later on.''} That prompt produced the comparison of six alternatives and the Bash time-window design described above.
+
+\subsection{Mistakes and limitations of AI-generated code}
+The clearest mistake was the git-based Bash fix. It would have worked in a demo, so its flaw was a design flaw, not a bug a test would catch. I found it by thinking through a concrete case, my own hand edits during an agent session, and resolved it by asking for alternatives with their tradeoffs.
+
+A second limitation was that bugs survived in code that passed every test Claude wrote. Before the demo I wrote a handoff asking Codex for an outside debugging and responsiveness pass. It fixed 19 issues and added regression tests, bringing the suite from 101 to 120 tests. Examples include the ingest race described in Section~\ref{sec:challenges}; a login redirect check that compared string prefixes, so a crafted \texttt{?next=/\textbackslash external-host} could send a user to another site (fixed by parsing the URL and requiring the same origin); stale requests that kept showing the previous repository after switching; and a repository-disconnect dialog that promised history would be kept when the database actually deletes it. Finally, the HTML validator failed on six pages because an experimental Next.js setting streamed \texttt{<script>} tags after \texttt{</html>}. I found it by validating the deployed pages, confirmed the cause with a local production build, and turned the setting off. The lesson is that one agent reviewing its own work misses things that a second reviewer, or a real validator, catches.
+
+\subsection{An AI-assisted component in my own words: the two-stage analyst}
+Calling an LLM on every file edit would be slow and expensive, so the analyst works in two stages. Stage~1 is plain SQL and runs inside the ingest request. When a session edits files, Overlap queries for other open sessions in the same repo whose edit events touch any of those same files. If it finds one, it creates or updates a flag for that pair and gives it a rule-based severity. It gives \emph{low} if only documentation overlaps, \emph{high} if the sessions share a branch or three or more code files, and \emph{medium} otherwise. This costs nothing and happens immediately, so the developers are notified within seconds and it's non-blocking for their Claude Code session.
+
+Stage~2 runs afterward as a background task, so the agent's hook never waits on it. It sends Claude only metadata, never code: each session's branch, its recent turn goals, the agent's one-line summaries, and which files each turn edited. The system prompt asks Claude to reason from intent. Two goals that change the same behavior are a real conflict, while unrelated goals in a shared file usually merge cleanly. The response must match a JSON schema with a severity, a short title, a 2--3 sentence explanation ending in a next step that names who should act, and a note for each shared file. In the live demo test, two users added \texttt{Cart.remove()} and a quantity cap to the same cart file, and the analyst correctly judged them separate methods with shared test fixtures and gave a medium severity. Before saving, the code re-reads the flag under a lock and discards the verdict if the flag changed or closed during the call, and it keeps file notes only for files that are actually shared, so the model cannot invent a path. A daily cap limits cost. Past the cap, or if the call fails, a rule-based mock explanation is used, so Overlap fails open and never blocks a developer.
+
+\section{Lessons Learned and Future Improvements}
+\textbf{What I would do differently.} First, I would keep typing more of the backend myself throughout the project. Once time was short, I let Claude write more and only explain it, which goes against how I started and left the later code less familiar to me. Second, I would bring in a second reviewer, human or agent, at each phase rather than once at the end, since the Codex pass found bugs that had existed for days. Third, I would test concurrency and production builds from the start: the ingest race and the HTML validator failure appeared only with two simultaneous writers and a real production build. Deploying early was the decision that paid off most; it exposed real problems, such as events silently dropped because the demo repository was never connected to my organization, days before the deadline.
+
+\textbf{Improvements with more time.} The documented limitations point to the next features. Pushes made outside an agent session are not detected, and a failed push still counts as landed; a GitHub webhook would make push detection exact. Overlap works per file, so two edits to different functions in the same file still raise a flag; comparing diff hunks would allow line-level overlap. The events are provider-agnostic by design, so a Codex adapter would let mixed teams use the same board. The WebSocket hub keeps sequence counters in memory on one server; moving it behind Redis would allow multiple servers. Finally, Venn's answers could stream token by token instead of arriving all at once.
+
+\end{document}
