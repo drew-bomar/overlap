@@ -1,7 +1,7 @@
 # CSE3300 Creative Project: Overlap
 Drew Bomar - 519335 - drew-bomar
 
-**Live site: https://3-128-230-11.sslip.io**
+**Live site: https://overlap.drewbomar.com/**
 
 Overlap is a live coordination board for teams where every developer works with a coding agent (Claude Code). Each developer's agent sessions report what they're working on (the goal, repo, branch and files touched) to a shared org board. An analyst built on the Claude API flags overlapping work *before* anyone opens a pull request. **Venn**, the board's assistant, answers questions about the team's activity.
 
